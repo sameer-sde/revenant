@@ -1,0 +1,2 @@
+mlx-lm>=0.32
+mlx[cpu]; sys_platform == "linux"
