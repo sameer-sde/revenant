@@ -17,7 +17,7 @@ workers die, and a study of whether the recovered answer is **the same answer**.
 | **One-by-one replay or restored cache, BF16** | Changed **0 of 114**, with identical logits |
 | **Any method, FP32** | Changed **0 of 195** |
 | **Methods under test** | 5, plus a no-crash control |
-| **Tests** | 14, on a tiny random model, no download needed |
+| **Tests** | 32, on a tiny random model, no download needed |
 
 ---
 
@@ -154,9 +154,10 @@ Details in [docs/ROADMAP.md](docs/ROADMAP.md).
 ## Project structure
 
 ```
-experiments/recovery_experiment.py   phase 0 experiment
+experiments/recovery_experiment.py   one request at a time
+experiments/batch_experiment.py      recovery into a batch with other requests
 results/                             raw phase 0 data and printed tables
-tests/test_recovery.py               tests on a tiny random model
+tests/                               tests on a tiny random model
 docs/DESIGN.md                       the question, the methods, the planned system
 docs/RELATED_WORK.md                 what already exists
 docs/ROADMAP.md                      phases and when each is done
