@@ -22,8 +22,17 @@ One entry per working day: what changed, what was learned, what's next.
   and values, which also gives an honest cache size.
 
 **Results**
-- None yet. Only the tiny random model has been run, on a Linux CPU.
+- Control: 0 of 20 changed at both precisions, so the setup is repeatable.
+- BF16: one-pass recovery changed 47 of 76 answers. One-by-one replay and
+  restored caches changed 0 of 114, with identical logits.
+- FP32: 0 of 195 changed. The logit shift fell from up to 0.5 to under 0.0001.
+- `ckpt+replay` was exact and 5 to 7 times faster than a full `replay`, but
+  about twice as slow as `rebuild`.
+
+**Odd**
+- FP32 `ckpt+rebuild` took 227 ms after 40 tokens and only 99 ms after 150. More
+  work should not be faster. Not explained yet, so FP32 timings are not in the README.
 
 **Next**
-- Run on the M4 at BF16, then FP32, and commit the raw CSV files.
+- Batch other requests alongside the recovered one, as a real server does.
 - Read Dynamo issue #19213 and PR #19831 in full.

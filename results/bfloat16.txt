@@ -1,0 +1,37 @@
+prompt 1/20 done, about 21.0 min left
+prompt 2/20 done, about 19.3 min left
+prompt 3/20 done, about 19.1 min left
+prompt 4/20 done, about 18.3 min left
+prompt 5/20 done, about 17.3 min left
+prompt 6/20 done, about 16.2 min left
+prompt 7/20 done, about 15.0 min left
+prompt 8/20 done, about 13.8 min left
+prompt 9/20 done, about 12.2 min left
+prompt 10/20 done, about 10.7 min left
+prompt 11/20 done, about 9.1 min left
+prompt 12/20 done, about 8.1 min left
+prompt 13/20 done, about 7.2 min left
+prompt 14/20 done, about 6.2 min left
+prompt 15/20 done, about 5.1 min left
+prompt 16/20 done, about 4.1 min left
+prompt 17/20 done, about 3.0 min left
+prompt 18/20 done, about 2.0 min left
+prompt 19/20 done, about 1.0 min left
+prompt 20/20 done, about 0.0 min left
+
+Qwen/Qwen2.5-1.5B-Instruct  bfloat16
+
+method        crash at   changed    95% range  max logit diff  median ms  cache MB
+rerun                       0/20       0%-16%               0                     
+rebuild             40     15/20      53%-89%           0.375        174       0.0
+rebuild            150      7/18      20%-61%             0.5        295       0.0
+replay              40      0/20       0%-16%               0       1361       0.0
+replay             150      0/18       0%-18%               0       4847       0.0
+restore             40      0/20       0%-16%               0         33       2.2
+restore            150      0/18       0%-18%               0         34       5.4
+ckpt+replay         40      0/20       0%-16%               0        285       2.0
+ckpt+replay        150      0/18       0%-18%               0        732       4.8
+ckpt+rebuild        40     16/20      58%-92%          0.3438         37       2.0
+ckpt+rebuild       150      9/18      29%-71%           0.375         59       4.8
+
+Saved results_bfloat16.csv

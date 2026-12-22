@@ -1,0 +1,37 @@
+prompt 1/20 done, about 47.2 min left
+prompt 2/20 done, about 44.5 min left
+prompt 3/20 done, about 42.0 min left
+prompt 4/20 done, about 39.5 min left
+prompt 5/20 done, about 37.3 min left
+prompt 6/20 done, about 34.8 min left
+prompt 7/20 done, about 32.3 min left
+prompt 8/20 done, about 30.3 min left
+prompt 9/20 done, about 27.4 min left
+prompt 10/20 done, about 24.6 min left
+prompt 11/20 done, about 22.2 min left
+prompt 12/20 done, about 19.9 min left
+prompt 13/20 done, about 17.5 min left
+prompt 14/20 done, about 15.1 min left
+prompt 15/20 done, about 12.5 min left
+prompt 16/20 done, about 10.1 min left
+prompt 17/20 done, about 7.3 min left
+prompt 18/20 done, about 5.0 min left
+prompt 19/20 done, about 2.5 min left
+prompt 20/20 done, about 0.0 min left
+
+Qwen/Qwen2.5-1.5B-Instruct  float32
+
+method        crash at   changed    95% range  max logit diff  median ms  cache MB
+rerun                       0/20       0%-16%               0                     
+rebuild             40      0/20       0%-16%        5.15e-05        252       0.0
+rebuild            150      0/19       0%-17%       7.582e-05        486       0.0
+replay              40      0/20       0%-16%               0       2771       0.0
+replay             150      0/19       0%-17%               0       9939       0.0
+restore             40      0/20       0%-16%               0         69       4.5
+restore            150      0/19       0%-17%               0         75      10.8
+ckpt+replay         40      0/20       0%-16%               0        591       4.0
+ckpt+replay        150      0/19       0%-17%               0       1520       9.5
+ckpt+rebuild        40      0/20       0%-16%       3.052e-05        227       4.0
+ckpt+rebuild       150      0/19       0%-17%       5.245e-05         99       9.5
+
+Saved results_float32.csv

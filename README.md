@@ -6,14 +6,16 @@
 An LLM serving cluster, built from scratch, that keeps answering when its
 workers die, and a study of whether the recovered answer is **the same answer**.
 
-> **Status: phase 0, day 1.** The first experiment is written and tested. It has
-> not been run on a real model yet, and the cluster is not built.
+> **Status: phase 0.** The first experiment has been run on a real model, one
+> request at a time. The cluster is not built yet.
 
 ## Results at a glance
 
 | | |
 |---|---|
-| **Does recovery change the answer?** | Not measured yet |
+| **One-pass recovery, BF16** | Changed **47 of 76** recovered answers |
+| **One-by-one replay or restored cache, BF16** | Changed **0 of 114**, with identical logits |
+| **Any method, FP32** | Changed **0 of 195** |
 | **Methods under test** | 5, plus a no-crash control |
 | **Tests** | 14, on a tiny random model, no download needed |
 
@@ -66,6 +68,50 @@ ignore the other rows.
 
 ---
 
+## Phase 0 results
+
+Qwen2.5-1.5B-Instruct, greedy decoding, one request at a time, MacBook Air M4
+(16 GB), mlx 0.33.0, mlx-lm 0.32.2. 20 prompts, up to 256 tokens, checkpoint
+every 32 tokens. Answers that ended before a crash point are left out.
+
+**Answers changed after recovery**
+
+| Method | BF16, crash at 40 | BF16, crash at 150 | FP32, crash at 40 | FP32, crash at 150 |
+|---|---|---|---|---|
+| no crash (control) | 0/20 | | 0/20 | |
+| `rebuild` | **15/20** | **7/18** | 0/20 | 0/19 |
+| `ckpt+rebuild` | **16/20** | **9/18** | 0/20 | 0/19 |
+| `replay` | 0/20 | 0/18 | 0/20 | 0/19 |
+| `restore` | 0/20 | 0/18 | 0/20 | 0/19 |
+| `ckpt+replay` | 0/20 | 0/18 | 0/20 | 0/19 |
+
+**Median recovery time, BF16**
+
+| Method | Crash at 40 | Crash at 150 | Same answer? |
+|---|---|---|---|
+| `restore` | 33 ms | 34 ms | yes |
+| `ckpt+rebuild` | 37 ms | 59 ms | no |
+| `rebuild` | 174 ms | 295 ms | no |
+| `ckpt+replay` | 285 ms | 732 ms | yes |
+| `replay` | 1361 ms | 4847 ms | yes |
+
+- One-pass recovery shifted the next-token logits by up to 0.5 at BF16 and
+  under 0.0001 at FP32. That fits rounding as the cause.
+- FP32 made the shift too small to change any answer here. It did not remove it,
+  and it doubled the size of the KV cache.
+
+**What this does not show**
+
+- "Changed" means different, not worse. Quality was not measured.
+- Checkpoint times leave out the cost of making copies and sending them over a network.
+- One small model, one machine and one request at a time. Both crash points use
+  the same prompts, so the counts are not fully independent.
+- Zero changes in 20 prompts does not mean it never happens.
+
+Raw data: [results/](results/)
+
+---
+
 ## Quick start
 
 Needs Python 3.10+ and an Apple Silicon Mac. The first run downloads the model (about 3 GB).
@@ -109,6 +155,7 @@ Details in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ```
 experiments/recovery_experiment.py   phase 0 experiment
+results/                             raw phase 0 data and printed tables
 tests/test_recovery.py               tests on a tiny random model
 docs/DESIGN.md                       the question, the methods, the planned system
 docs/RELATED_WORK.md                 what already exists
