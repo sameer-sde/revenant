@@ -72,14 +72,27 @@ takes about as long for 6 rows as for 1. Two groups read them twice.
 - More than 15 users: a second batch of at least 6, and a queue when memory is full.
 - Every size from 6 to 15 gave exact answers in the C++ engine (0 of 200 changed).
 
-## If the router itself crashes (decided, not built)
+## If the router itself crashes
 
-- Workers keep going for about 15 seconds without a router, and keep their output.
-- A small record on disk holds each request's prompt, settings, attempt number and
-  worker. It is written when a request is assigned or moved, not for every token. The
-  attempt number has to survive, or a new router could trust an old worker.
-- The last token the user got can only come from the user, because the old router may
-  have sent tokens that never arrived.
+The router keeps nothing that has to survive. The client has the prompt and every token
+it received, so it asks again, at the same router once it is back or at another one, and
+the answer goes on from there.
+
+**What was planned first:** a record on disk with each request's attempt number and
+worker, and workers that keep going for 15 seconds without a router. The attempt number
+had to survive, or a new router could trust an old worker.
+
+**Why it is not needed:**
+
+- Recovery is exact, so it does not matter which worker continues, or whether an old one
+  is still running. The tokens would be the same.
+- The last token the user got is known only to the user anyway. A router's record could
+  never be right about it, because tokens can be lost on the way.
+- An old worker or a frozen router cannot reach the user: the client listens only to its
+  newest connection. The fence moved to the client.
+
+**What it costs:** the client has to ask again. `router/client.py` does. A client that
+does not, such as plain `curl`, loses the rest of its answer.
 
 ## Planned system (partly built)
 

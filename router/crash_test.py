@@ -1,14 +1,16 @@
 """
-The real crash test: kill a worker in the middle of an answer and see if the
-user notices.
+The real crash test: kill something in the middle of an answer and see if the user
+notices.
 
 Starts two workers and a router as separate processes. Every round, a few users
-ask at the same time, one worker is lost, and each user's tokens are compared
-with the answer they get when nothing goes wrong.
+ask at the same time, something is lost, and each user's tokens are compared with
+the answer they get when nothing goes wrong.
 
   kill -9    the process is gone, and its connections close
   freeze     SIGSTOP: the process is silent but its connections stay open. It
              wakes up later and carries on sending
+  router     kill -9 for the router, which starts again after a second
+  both       the router and a worker, at the same moment
 
 Usage (after building the engine and the router):
   python router/crash_test.py --quick
@@ -17,6 +19,8 @@ Usage (after building the engine and the router):
 import argparse, json, os, random, re, signal, statistics, subprocess, sys, tempfile, threading, time
 import urllib.request
 from pathlib import Path
+
+from client import stream
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "experiments"))
@@ -27,14 +31,15 @@ class Cluster:
         self.model, self.dtype, self.server = str(model), dtype, str(server)
         self.log = tempfile.NamedTemporaryFile("w+", suffix=".log", delete=False)
         self.workers, self.ports = [], []
-        self.router = None
+        self.router = self.url = None
         try:
             for i in range(workers):
                 self.workers.append(None)
                 self.ports.append(0)
                 self.start_worker(i)
-            self.router, self.url = self._start([str(router), "--listen", "127.0.0.1:0", "--silence", silence, f"--copies={str(copies).lower()}",
-                                                 "--workers", ",".join(f"http://127.0.0.1:{p}" for p in self.ports)])
+            self.router_command = [str(router), "--silence", silence, f"--copies={str(copies).lower()}",
+                                   "--workers", ",".join(f"http://127.0.0.1:{p}" for p in self.ports)]
+            self.start_router()
             self.wait_until_up()
         except BaseException:
             self.stop()
@@ -46,6 +51,10 @@ class Cluster:
         if not line:
             raise RuntimeError(f"{Path(cmd[0]).name} did not start. See {self.log.name}")
         return p, line.split()[-1]
+
+    def start_router(self):
+        address = self.url.removeprefix("http://") if self.url else "127.0.0.1:0"
+        self.router, self.url = self._start(self.router_command + ["--listen", address])
 
     def start_worker(self, i):
         self.workers[i], url = self._start([self.server, "--model", self.model, "--dtype",
@@ -70,30 +79,19 @@ class Cluster:
                 p.wait()
 
 
-def ask(url, job, tokens, times, problems):
+def ask(url, job, tokens, times, problems, retries):
     """One user. Tokens and their arrival times are added as they come."""
     try:
-        body = json.dumps(job).encode()
-        with urllib.request.urlopen(urllib.request.Request(url + "/generate", body, {"Content-Type": "application/json"}), timeout=300) as r:
-            done = False
-            for text in r:
-                x = json.loads(text)
-                if "error" in x:
-                    problems.append(x["error"])
-                    return
-                if "token" in x:
-                    tokens.append(x["token"])
-                    times.append(time.time())
-                    done = x.get("done", False)
-            if not done:
-                problems.append("the answer stopped without an end")
+        for token in stream(url, job, on_retry=lambda why, n: retries.append(n)):
+            tokens.append(token)
+            times.append(time.time())
     except Exception as e:
         problems.append(repr(e))
 
 
 def one_round(cluster, jobs, how=None, after=0, victim=0):
-    """Everyone asks at once. Lose a worker once the first user has `after` tokens."""
-    got = [([], [], []) for _ in jobs]
+    """Everyone asks at once. Something is lost once the first user has `after` tokens."""
+    got = [([], [], [], []) for _ in jobs]
     threads = [threading.Thread(target=ask, args=(cluster.url, j, *g)) for j, g in zip(jobs, got)]
     for t in threads:
         t.start()
@@ -101,14 +99,23 @@ def one_round(cluster, jobs, how=None, after=0, victim=0):
     if how:
         while len(got[0][0]) < after and any(t.is_alive() for t in threads):
             time.sleep(0.002)
-        hit = next(w["active"] for i, w in enumerate(cluster.health()) if i == victim)
-        os.kill(cluster.workers[victim].pid, signal.SIGKILL if how == "kill -9" else signal.SIGSTOP)
-    if how == "freeze":
-        time.sleep(cluster.freeze)
-        os.kill(cluster.workers[victim].pid, signal.SIGCONT)
+        active = [w["active"] for w in cluster.health()]
+        hit = sum(active) if how in ("router", "both") else active[victim]
+        if how in ("router", "both"):
+            cluster.router.kill()
+        if how in ("kill -9", "both"):
+            cluster.workers[victim].kill()
+        if how == "freeze":
+            os.kill(cluster.workers[victim].pid, signal.SIGSTOP)
+            time.sleep(cluster.freeze)
+            os.kill(cluster.workers[victim].pid, signal.SIGCONT)
+        if how in ("router", "both"):
+            cluster.router.wait()
+            time.sleep(1)
+            cluster.start_router()
     for t in threads:
         t.join()
-    if how == "kill -9":
+    if how in ("kill -9", "both"):
         cluster.workers[victim].wait()
         cluster.start_worker(victim)
     if how:
@@ -139,6 +146,8 @@ def main():
     ap.add_argument("--rounds", type=int, default=10, help="rounds of each kind")
     ap.add_argument("--silence", type=float, default=5, help="seconds before the router gives up on a silent worker")
     ap.add_argument("--freeze", type=float, default=7, help="seconds a frozen worker stays frozen")
+    kinds = ["kill -9", "freeze", "router", "both"]
+    ap.add_argument("--lose", nargs="+", choices=kinds, default=kinds, help="what to lose")
     ap.add_argument("--no-copies", action="store_true", help="recover by replaying everything")
     ap.add_argument("--jobs", type=Path, help="JSON file with token prompts, instead of real ones")
     ap.add_argument("--server", type=Path, default=ROOT / "engine/build/revenant_server")
@@ -155,7 +164,7 @@ def main():
     else:
         folder, prompts, stop = real_prompts(args.model)
 
-    rng, results = random.Random(0), {"kill -9": [], "freeze": []}
+    rng, results = random.Random(0), {how: [] for how in args.lose}
     speeds = []
     cluster = Cluster(folder, args.dtype, f"{args.silence}s", args.server, args.router, copies=not args.no_copies)
     cluster.freeze = args.freeze
@@ -164,17 +173,17 @@ def main():
             jobs = [dict(prompt=prompts[(r * args.users + i) % len(prompts)], max_tokens=args.max_tokens, stop=stop)
                     for i in range(args.users)]
             calm, _ = one_round(cluster, jobs)
-            if any(p for _, _, p in calm):
-                raise RuntimeError(f"a round without a crash failed: {[p for _, _, p in calm if p]}")
-            speeds += [(t[-1] - t[0]) * 1000 / (len(t) - 1) for _, t, _ in calm if len(t) > 1]
+            if any(g[2] for g in calm):
+                raise RuntimeError(f"a round without a crash failed: {[g[2] for g in calm if g[2]]}")
+            speeds += [(t[-1] - t[0]) * 1000 / (len(t) - 1) for _, t, *_ in calm if len(t) > 1]
             for how in results:
                 after = rng.randint(5, args.max_tokens * 2 // 3)
                 got, hit = one_round(cluster, jobs, how, after, victim=rng.randrange(2))
-                for (want, _, _), (tokens, times, problems) in zip(calm, got):
+                for (want, *_), (tokens, times, problems, retries) in zip(calm, got):
                     gap = max((b - a for a, b in zip(times, times[1:])), default=0)
-                    results[how].append(dict(same=tokens == want, ended=not problems, gap=gap))
+                    results[how].append(dict(same=tokens == want, ended=not problems, gap=gap, asked_again=len(retries)))
                 bad = sum(not x["same"] for x in results[how][-len(jobs):])
-                print(f"round {r + 1}/{rounds}  {how:<8} after {after:>3} tokens, {hit} answers moved, "
+                print(f"round {r + 1}/{rounds}  {how:<8} after {after:>3} tokens, {hit} answers cut off, "
                       f"{bad} of {len(jobs)} changed", flush=True)
         cluster.log.flush()
         log = Path(cluster.log.name).read_text()
@@ -184,15 +193,18 @@ def main():
     lost = len(re.findall(r"request \d+: lost", log))
     waits = [int(x) for x in re.findall(r"continued after (\d+) ms", log)]
     print(f"\n{args.users} users at a time, 2 workers, {args.dtype}, {'no copies' if args.no_copies else 'copies every 32 tokens'}\n")
-    print(f"{'worker lost by':<16}{'answers':>9}{'changed':>9}{'failed':>8}{'longest pause, median':>24}{'worst':>9}")
+    print(f"{'lost':<16}{'answers':>9}{'changed':>9}{'failed':>8}{'longest pause, median':>24}{'worst':>9}")
     for how, r in results.items():
         gaps = [x["gap"] for x in r]
         print(f"{how:<16}{len(r):>9}{sum(not x['same'] for x in r):>9}{sum(not x['ended'] for x in r):>8}"
               f"{statistics.median(gaps):>22.2f} s{max(gaps):>7.2f} s")
     print(f"\nWithout a crash: {statistics.median(speeds):.1f} ms per token (median).")
+    again = sum(x["asked_again"] > 0 for x in results.get("router", []) + results.get("both", []))
+    if again:
+        print(f"{again} answers lost their router, and their users asked again.")
     print(f"{lost} answers lost their worker and moved to another one."
           + (f" New tokens came {statistics.median(waits):.0f} ms after that (median)." if waits else ""))
-    ok = lost > 0 and all(x["same"] and x["ended"] for r in results.values() for x in r)
+    ok = lost + again > 0 and all(x["same"] and x["ended"] for r in results.values() for x in r)
     print("No user could tell from the words." if ok else f"NOT exact. The log is {cluster.log.name}")
     sys.exit(not ok)
 

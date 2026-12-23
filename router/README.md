@@ -28,7 +28,7 @@ python router/demo.py
 
 One window: it starts two workers and a router, asks for a story, kills the worker that
 is answering with `kill -9`, and lets the other one finish. Then it asks again without a
-crash and compares the two answers.
+crash and compares the two answers. `--crash router` kills the router instead.
 
 ## The crash test
 
@@ -36,8 +36,9 @@ crash and compares the two answers.
 python router/crash_test.py --quick
 ```
 
-Starts two workers and a router as separate processes, and loses a worker in the middle
-of several answers: by `kill -9`, and by freezing it until after it was given up on.
+Starts two workers and a router as separate processes, and loses something in the middle
+of several answers: a worker by `kill -9`, a worker by freezing it until after it was
+given up on, the router, or the router and a worker at the same moment.
 Every user's tokens are compared with the answer they get when nothing goes wrong.
 
 ## How a lost worker is noticed
@@ -54,6 +55,21 @@ a healthy worker silent, and 5 seconds leaves room for it.
 
 `--silence` cannot be set below 2 seconds. In a test at 0.5, healthy workers were given up
 on, their work moved, and the extra load caused more of the same until requests failed.
+
+## If the router dies
+
+The router keeps nothing that has to survive. The client asks again with the prompt and
+the tokens it has, at the same router once it is back or at another one, and gets the
+rest. [`client.py`](client.py) does this. It takes one address or several.
+
+- The router sends a sign of life every second when there is no token to send, so a client
+  can tell a frozen router (5 seconds without anything) from one that is waiting.
+- The client names its request with a `key`. Workers keep the cache copies of an answer
+  that was cut off for 30 seconds, and the next router asks which worker has them.
+- Several routers can run side by side. They know nothing of each other.
+
+A client that does not ask again, such as `curl`, loses the rest of its answer. Why there
+is no record on disk is explained in [the design](../docs/DESIGN.md).
 
 ## How a worker that wakes up is kept out
 
@@ -96,7 +112,6 @@ the right tokens holds the same bits as one from the new attempt.
 
 ## Not done yet
 
-- If the **router** crashes, the answers it was handling are lost.
 - If a standby is lost, no new one is chosen until the answer moves. That answer would
   be replayed from its last usable copy.
 - A worker keeps at most 1 GB of copies for others.

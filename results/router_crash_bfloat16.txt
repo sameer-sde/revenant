@@ -1,0 +1,33 @@
+round 1/5  kill -9  after 103 tokens, 3 answers cut off, 0 of 6 changed
+round 1/5  freeze   after  15 tokens, 3 answers cut off, 0 of 6 changed
+round 1/5  router   after 129 tokens, 6 answers cut off, 0 of 6 changed
+round 1/5  both     after  82 tokens, 6 answers cut off, 0 of 6 changed
+round 2/5  kill -9  after  96 tokens, 3 answers cut off, 0 of 6 changed
+round 2/5  freeze   after  40 tokens, 3 answers cut off, 0 of 6 changed
+round 2/5  router   after  40 tokens, 6 answers cut off, 0 of 6 changed
+round 2/5  both     after  69 tokens, 6 answers cut off, 0 of 6 changed
+round 3/5  kill -9  after  84 tokens, 3 answers cut off, 0 of 6 changed
+round 3/5  freeze   after  23 tokens, 3 answers cut off, 0 of 6 changed
+round 3/5  router   after 125 tokens, 5 answers cut off, 0 of 6 changed
+round 3/5  both     after  95 tokens, 6 answers cut off, 0 of 6 changed
+round 4/5  kill -9  after  85 tokens, 3 answers cut off, 0 of 6 changed
+round 4/5  freeze   after 127 tokens, 3 answers cut off, 0 of 6 changed
+round 4/5  router   after  71 tokens, 6 answers cut off, 0 of 6 changed
+round 4/5  both     after   8 tokens, 6 answers cut off, 0 of 6 changed
+round 5/5  kill -9  after 107 tokens, 3 answers cut off, 0 of 6 changed
+round 5/5  freeze   after 131 tokens, 3 answers cut off, 0 of 6 changed
+round 5/5  router   after  67 tokens, 6 answers cut off, 0 of 6 changed
+round 5/5  both     after  21 tokens, 6 answers cut off, 0 of 6 changed
+
+6 users at a time, 2 workers, bfloat16, copies every 32 tokens
+
+lost              answers  changed  failed   longest pause, median    worst
+kill -9                30        0       0                  0.41 s   1.55 s
+freeze                 30        0       0                  2.88 s   6.63 s
+router                 30        0       0                  2.36 s   3.97 s
+both                   30        0       0                  2.63 s   5.40 s
+
+Without a crash: 65.8 ms per token (median).
+59 answers lost their router, and their users asked again.
+30 answers lost their worker and moved to another one. New tokens came 1110 ms after that (median).
+No user could tell from the words.

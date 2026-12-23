@@ -141,7 +141,21 @@ One entry per working day: what changed, what was learned, what's next.
   laptop. Alternating off, on, on, off gave about 2%, and runs without copies alone went
   from 65 to 90 ms per token. Same mistake as the first timing test: a fixed order.
 
+## Day 2 — 2026-12-24
+
+**Built**
+- Surviving a crash of the router. The plan was a record on disk and workers that wait 15
+  seconds. While planning the code it turned out that neither is needed: the client has
+  the prompt and the tokens, and recovery is exact, so it can simply ask again. See
+  [DESIGN.md](DESIGN.md).
+- `router/client.py`, which does that, and is now used by the chat, the demo and the tests.
+- The crash test can also kill the router, or the router and a worker at the same moment.
+  On the tiny model: 96 answers, 72 of them cut off, 0 changed.
+
+**Measured** on the M4 with Qwen2.5-1.5B at BF16
+- 120 answers, 89 of them cut off, 0 changed. 59 of the 89 lost their router.
+- Longest pause for a lost router: 2.4 s (median), of which 1 s is the router being down.
+
 **Next**
-- Survive a crash of the router.
 - Engine: a memory limit, and speed compared with other engines.
 - Later: the near-tie warning, which matters less now that changes can be prevented.

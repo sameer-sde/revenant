@@ -12,14 +12,14 @@ workers die, and a study of whether the recovered answer is **the same answer**.
 it, word for word. Try it with [`python router/demo.py`](router/README.md).*
 
 > **Status:** the experiments are done, and a C++ engine and a Go router keep answers exact
-> when a worker is killed or frozen. A crash of the router itself still loses the answers
-> it was handling. The phase 0 results below used simulated crashes.
+> when a worker is killed or frozen, or when the router itself is killed. The phase 0
+> results below used simulated crashes.
 
 ## Results at a glance
 
 | | |
 |---|---|
-| **Worker processes really killed or frozen, BF16** | **91** answers moved to another worker, **0** changed |
+| **Workers and the router really killed or frozen, BF16** | **180** answers cut off, **0** changed |
 | **The pause, for answers of up to 400 tokens** | 7.7 s by replaying everything, **1.3 s** with cache copies on a standby (medians) |
 | **Alone, one-pass recovery, BF16** | Changed **47 of 76** answers |
 | **Alone, one-by-one replay or restored cache, BF16** | Changed **0 of 114**, with identical logits |
@@ -28,7 +28,7 @@ it, word for word. Try it with [`python router/demo.py`](router/README.md).*
 | **What in the batch matters, BF16** | Padding that is not a multiple of 16, and crossing from 5 to 6 requests |
 | **With slots, inside a size group, BF16** | Changed **0 of 160** answers, at no measurable cost in speed |
 | **The same in the C++ engine, 6 to 15 rows** | Changed **0 of 240** answers |
-| **Tests** | 199, on a tiny random model, no download needed |
+| **Tests** | 205, on a tiny random model, no download needed |
 
 ---
 
@@ -293,12 +293,24 @@ rounds of each kind:
 faster to 15% slower). The spread is mostly heat. This Mac has no fan, and runs without
 copies went from 65 to 90 ms per token as it warmed up, so the test alternates.
 
+**The router can die too.** It keeps nothing that has to survive: the client
+[asks again](router/client.py) with the tokens it has. Answers of up to 200 tokens, 5
+rounds of each kind, with copies. The router was started again after 1 second:
+
+| Lost | Answers | Cut off | Changed | Longest pause, median | Worst |
+|---|---|---|---|---|---|
+| A worker, by `kill -9` | 30 | 15 | **0** | 0.4 s | 1.6 s |
+| A worker, frozen | 30 | 15 | **0** | 2.9 s | 6.6 s |
+| The router | 30 | 29 | **0** | 2.4 s | 4.0 s |
+| The router and a worker together | 30 | 30 | **0** | 2.6 s | 5.4 s |
+
 **Limits**
 
 - Both workers share one Mac and one GPU. No network between machines was tested.
-- With 0 of 91, the true rate could still be up to about 4% (95% range), and the 91
+- With 0 of 180, the true rate could still be up to about 2% (95% range), and the 180
   come from only 20 different prompts.
-- A crash of the router still loses the answers it was handling.
+- A client that does not ask again, such as `curl`, loses the rest of its answer when the
+  router dies. Going on at a different router is tested only on the tiny model.
 
 ---
 
@@ -335,7 +347,7 @@ that a deliberately corrupted cache is noticed.
 | 0. Does recovery change answers? | ✅ Done |
 | 1. Engine in C++: slots, batching, pausing, HTTP server | ✅ First version |
 | 2. Cluster: a router and several workers | 🔨 In progress |
-| 3. Recovery: survive `kill -9` | 🔨 In progress |
+| 3. Recovery: survive `kill -9` | ✅ Workers and the router |
 | 4. Proof: simulated crashes under [Phantom](https://github.com/sameer-sde/phantom-kv) | Planned |
 | 5. Study and paper | Planned |
 

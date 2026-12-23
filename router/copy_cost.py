@@ -37,10 +37,10 @@ def main():
             time.sleep(0.5)
         finally:
             cluster.stop()
-        if any(p for _, _, p in got):
-            raise SystemExit(f"a request failed: {[p for _, _, p in got if p]}")
-        answers.append([t for t, _, _ in got])
-        ms = statistics.median((t[-1] - t[0]) * 1000 / (len(t) - 1) for _, t, _ in got)
+        if any(g[2] for g in got):
+            raise SystemExit(f"a request failed: {[g[2] for g in got if g[2]]}")
+        answers.append([g[0] for g in got])
+        ms = statistics.median((t[-1] - t[0]) * 1000 / (len(t) - 1) for _, t, *_ in got)
         name = "copies" if copies else "none"
         if i == 0:
             print(f"warm-up: {ms:.1f} ms per token, not counted", flush=True)

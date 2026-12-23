@@ -30,6 +30,7 @@
 namespace revenant {
 
 constexpr int kCopyEvery = 32;
+constexpr int kKeepSeconds = 30;  // for an answer that was cut off
 
 // FNV-1a over 8 bytes at a time. It finds damage, not attacks.
 inline uint64_t checksum(const char* data, size_t size) {
@@ -82,8 +83,10 @@ class CopyStore {
 
   void add(CopyMessage m) {
     std::lock_guard lock(mutex_);
+    clean();
     auto& r = requests_[m.key];
     r.used = ++clock_;
+    r.expires = Clock::time_point::max();
     auto& slot = r.parts[m.from];
     bytes_ += m.bytes.size();
     bytes_ -= slot.bytes.size();
@@ -94,9 +97,28 @@ class CopyStore {
     }
   }
 
-  void drop(const std::string& key) {
+  // Forget a request's copies, now or later. Later is for an answer that was cut off:
+  // if the router died, the user will ask again in a moment.
+  void drop(const std::string& key, int after_seconds = 0) {
     std::lock_guard lock(mutex_);
-    if (const auto it = requests_.find(key); it != requests_.end()) forget(it);
+    if (const auto it = requests_.find(key); it != requests_.end()) {
+      it->second.expires = Clock::now() + std::chrono::seconds(after_seconds);
+    }
+    clean();
+  }
+
+  // How many tokens the copies of a request reach, without checking them.
+  int have(const std::string& key) {
+    std::lock_guard lock(mutex_);
+    clean();
+    const auto it = requests_.find(key);
+    if (it == requests_.end()) return 0;
+    int at = 0;
+    for (const auto& [from, part] : it->second.parts) {
+      if (from > at) break;
+      at = std::max<int>(at, from + part.tokens.size());
+    }
+    return at;
   }
 
   // The unbroken run of usable copies from the first delivered token on, as bytes,
@@ -123,17 +145,29 @@ class CopyStore {
     return out;
   }
 
-  size_t bytes() const {
+  size_t bytes() {
     std::lock_guard lock(mutex_);
+    clean();
     return bytes_;
   }
 
  private:
+  using Clock = std::chrono::steady_clock;
   struct OneRequest {
     std::map<int, CopyMessage> parts;  // by first token
     long used = 0;
+    Clock::time_point expires = Clock::time_point::max();
   };
   using Requests = std::unordered_map<std::string, OneRequest>;
+
+  void clean() {
+    const auto now = Clock::now();
+    for (auto it = requests_.begin(); it != requests_.end();) {
+      const auto next = std::next(it);
+      if (it->second.expires <= now) forget(it);
+      it = next;
+    }
+  }
 
   void forget(Requests::iterator it) {
     for (const auto& [_, part] : it->second.parts) bytes_ -= part.bytes.size();
@@ -141,7 +175,7 @@ class CopyStore {
   }
 
   const size_t bytes_per_token_, most_bytes_;
-  mutable std::mutex mutex_;
+  std::mutex mutex_;
   Requests requests_;
   size_t bytes_ = 0;
   long clock_ = 0;
@@ -170,11 +204,11 @@ class CopySender {
   }
 
   void copy(CopyMessage m) { push({false, std::move(m)}); }
-  void drop(std::string key) { push({true, {std::move(key), 0, {}, {}}}); }
+  void drop(std::string key, int after_seconds) { push({true, {std::move(key), after_seconds, {}, {}}}); }
 
  private:
   struct Item {
-    bool drop;
+    bool drop;  // `from` is then the number of seconds to wait
     CopyMessage message;
   };
 
@@ -206,7 +240,7 @@ class CopySender {
         waiting_bytes_ -= item.message.bytes.size();
       }
       const std::string path = item.drop ? "/copy/drop" : "/copy";
-      const std::string body = item.drop ? nlohmann::json{{"key", item.message.key}}.dump() : pack(item.message);
+      const std::string body = item.drop ? nlohmann::json{{"key", item.message.key}, {"after", item.message.from}}.dump() : pack(item.message);
       // A lost copy makes the later ones useless, so it is worth a second try.
       for (int i = 0; i < 3; i++) {
         const auto r = client_.Post(path, body, "application/octet-stream");

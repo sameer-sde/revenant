@@ -36,7 +36,7 @@ def recorded(server):
     while not any(path == "/copy/drop" for path, _ in s.got) and time.time() < end:
         time.sleep(0.02)
     s.shutdown()
-    assert s.got[-1][0] == "/copy/drop" and json.loads(s.got[-1][1]) == {"key": "a"}
+    assert s.got[-1][0] == "/copy/drop" and json.loads(s.got[-1][1]) == {"key": "a", "after": 0}
     return full, [body for path, body in s.got if path == "/copy"]
 
 
@@ -107,6 +107,28 @@ def test_damaged_copies_are_refused(server, recorded):
             send(server, bad)
         assert e.value.code == 400
     assert recover(server, full, 140, "d") == 0
+
+
+def test_copies_wait_for_a_user_who_was_cut_off(server, recorded):
+    full, copies = recorded
+    for i in range(4):
+        send(server, rekey(copies[i], "c"))
+
+    def have():
+        return json.load(urllib.request.urlopen(server + "/copy?key=c", timeout=10))["tokens"]
+
+    def drop(after):
+        urllib.request.urlopen(urllib.request.Request(server + "/copy/drop", json.dumps(dict(key="c", after=after)).encode(),
+                                                      {"Content-Type": "application/json"}), timeout=10)
+
+    assert have() == 128
+    drop(1)
+    assert have() == 128, "a new router may still ask for them"
+    time.sleep(1.2)
+    assert have() == 0 and health(server)["copy_bytes"] == 0
+    send(server, rekey(copies[0], "c"))
+    drop(5)
+    assert recover(server, full, 140, "c") == 32
 
 
 def test_a_missing_standby_does_not_matter(server, recorded):

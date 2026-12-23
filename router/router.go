@@ -11,7 +11,9 @@ import (
 	"log"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -23,9 +25,12 @@ type Job struct {
 	Stop      []int `json:"stop"`
 	Delivered []int `json:"delivered"`
 
-	// Set by the router, never by the user. The worker sends copies of its cache to
-	// Backup, under Key, so that Backup can take over with a short replay.
-	Key    string `json:"key,omitempty"`
+	// Names the request's cache copies. A client that may have to ask again, because
+	// the router died, sends its own and keeps it. It need not be secret: copies are
+	// only used if their tokens match.
+	Key string `json:"key,omitempty"`
+	// Set by the router, never by the user. The worker sends copies of its cache here,
+	// so that this worker can take over with a short replay.
 	Backup string `json:"backup,omitempty"`
 }
 
@@ -114,6 +119,45 @@ func (r *Router) pick(not, holder *Worker) *Worker {
 	return best
 }
 
+// findCopies asks every worker for copies of a request, and returns the one whose
+// copies reach furthest, or nil.
+func (r *Router) findCopies(ctx context.Context, key string) *Worker {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	reach := make([]int, len(r.workers))
+	var wg sync.WaitGroup
+	for i, w := range r.workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, w.URL+"/copy?key="+url.QueryEscape(key), nil)
+			if err != nil {
+				return
+			}
+			res, err := r.client.Do(req)
+			if err != nil {
+				return
+			}
+			defer res.Body.Close()
+			var have struct {
+				Tokens int `json:"tokens"`
+			}
+			if json.NewDecoder(res.Body).Decode(&have) == nil {
+				reach[i] = have.Tokens
+			}
+		}()
+	}
+	wg.Wait()
+	var best *Worker
+	most := 0
+	for i, n := range reach {
+		if n > most {
+			best, most = r.workers[i], n
+		}
+	}
+	return best
+}
+
 // Run gets the whole answer, from as many workers as it takes. emit is called
 // once per new token, in order.
 func (r *Router) Run(ctx context.Context, id int64, job Job, emit func(token int, done bool) error) error {
@@ -121,7 +165,15 @@ func (r *Router) Run(ctx context.Context, id int64, job Job, emit func(token int
 	accepted := append([]int{}, job.Delivered...)
 	job.Stop = append([]int{}, job.Stop...)
 	var last, holder *Worker // holder has copies of the cache
-	job.Key = fmt.Sprintf("%s-%d", r.name, id)
+	if job.Key == "" {
+		job.Key = fmt.Sprintf("%s-%d", r.name, id)
+	}
+	if len(accepted) > 0 {
+		// The user started this answer with another router. Some worker may still
+		// have copies.
+		holder = r.findCopies(ctx, job.Key)
+		log.Printf("request %d: goes on after token %d", id, len(accepted))
+	}
 	var lostAt time.Time
 	lost := 0
 	waitUntil := time.Now().Add(r.opt.Patience)
@@ -297,23 +349,50 @@ func (r *Router) generate(w http.ResponseWriter, req *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	started := false
+	// Users need signs of life too, or they could not tell a frozen router from one that
+	// is waiting for a worker.
+	var mu sync.Mutex // guards started, wrote and w
+	started, wrote := false, time.Now()
 	out := http.NewResponseController(w)
-	id := r.lastID.Add(1)
-	err := r.Run(req.Context(), id, job, func(token int, done bool) error {
+	write := func(text string) error {
 		if !started {
 			started = true
 			w.Header().Set("Content-Type", "application/x-ndjson")
 		}
+		wrote = time.Now()
+		if _, err := io.WriteString(w, text); err != nil {
+			return err
+		}
+		return out.Flush()
+	}
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(500 * time.Millisecond):
+				mu.Lock()
+				if time.Since(wrote) > 900*time.Millisecond {
+					write("{\"alive\":true}\n")
+				}
+				mu.Unlock()
+			}
+		}
+	}()
+	id := r.lastID.Add(1)
+	err := r.Run(req.Context(), id, job, func(token int, done bool) error {
 		end := "}\n"
 		if done {
 			end = ",\"done\":true}\n"
 		}
-		if _, err := fmt.Fprintf(w, "{\"token\":%d%s", token, end); err != nil {
-			return err
-		}
-		return out.Flush()
+		mu.Lock()
+		defer mu.Unlock()
+		return write(fmt.Sprintf("{\"token\":%d%s", token, end))
 	})
+	close(stop)
+	<-stopped // from here on, nobody else writes
 	var bad *rejected
 	switch {
 	case err == nil || errors.Is(err, errGone):

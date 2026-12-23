@@ -12,6 +12,7 @@
 //   "key" and "backup" are for the router. Every 32 tokens, the new part of the cache
 //   is sent to the worker at the address "backup". A request that comes with
 //   "delivered" and the same key then continues from those copies.
+// GET /copy?key=   {"tokens": 96}: how far this worker's copies of a request reach.
 // POST /copy, POST /copy/drop   Copies from other workers. See copies.h.
 // GET /health      {"running": 3, "waiting": 0, "rows": 6, "step": 812,
 //                   "restored": 96, "copy_bytes": 0}
@@ -170,10 +171,10 @@ class EngineThread {
     Engine engine(model);
     std::unordered_map<int, Open> open;
     std::unordered_map<std::string, std::unique_ptr<CopySender>> senders;
-    auto close = [&](int id) {
+    auto close = [&](int id, bool finished) {
       const auto it = open.find(id);
       if (it == open.end()) return;
-      if (it->second.backup) it->second.backup->drop(it->second.key);
+      if (it->second.backup) it->second.backup->drop(it->second.key, finished ? 0 : kKeepSeconds);
       open.erase(it);
     };
     while (true) {
@@ -206,11 +207,11 @@ class EngineThread {
       }
       for (const int id : cancelled) {
         engine.cancel(id);
-        close(id);
+        close(id, false);
       }
       for (const auto& o : engine.step()) {
         open.at(o.id).mailbox->put({o.token, o.done});
-        if (o.done) close(o.id);
+        if (o.done) close(o.id, true);
       }
       if (std::any_of(open.begin(), open.end(), [](const auto& x) { return x.second.backup; })) {
         for (auto& c : engine.copy_new(kCopyEvery)) {
@@ -362,7 +363,7 @@ static int run(int argc, char** argv) {
         // Called however the connection ends.
         [&engine, &copies, key, id = *id, finished](bool) {
           if (!*finished) engine.cancel(id);
-          copies.drop(key);  // some can still arrive after they were taken
+          copies.drop(key, *finished ? 0 : kKeepSeconds);  // some can still arrive after they were taken
         });
   });
 
@@ -374,9 +375,14 @@ static int run(int argc, char** argv) {
     }
   });
 
+  server.Get("/copy", [&](const httplib::Request& request, httplib::Response& response) {
+    response.set_content(json{{"tokens", copies.have(request.get_param_value("key"))}}.dump() + "\n", "application/json");
+  });
+
   server.Post("/copy/drop", [&](const httplib::Request& request, httplib::Response& response) {
     try {
-      copies.drop(json::parse(request.body).at("key").get<std::string>());
+      const auto j = json::parse(request.body);
+      copies.drop(j.at("key").get<std::string>(), std::clamp(j.value("after", 0), 0, kKeepSeconds));
     } catch (const std::exception& e) {
       send_error(response, 400, e.what());
     }

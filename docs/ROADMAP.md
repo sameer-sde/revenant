@@ -5,7 +5,7 @@
 | 0. Does it happen? | Recovery experiments, alone and in a batch | ✅ Done: it happens at BF16, and slots with size groups prevent it |
 | 1. Engine | C++ on MLX: slot KV cache, continuous batching inside size groups, preemption | Tokens match the Python experiments, in any batch of the same size group |
 | 2. Cluster | Router, prefill and decode workers in separate processes | KV transferred and verified |
-| 3. Recovery | Failure detection, epochs, all recovery methods | `kill -9` on any worker loses no request, and answers are identical |
+| 3. Recovery | Failure detection, epochs, all recovery methods | ✅ Done: `kill -9` on a worker or the router loses no request, and answers are identical |
 | 4. Proof | Simulated cluster under Phantom, replicated router | Seeded crash campaigns pass; planted bugs are caught |
 | 5. Study | Exactness against cost under load, and one NVIDIA GPU | Paper, raw data and demo |
 

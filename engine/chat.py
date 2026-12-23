@@ -4,11 +4,14 @@ Chat with the engine. Start revenant_server first, or the router with some worke
   python engine/chat.py
   python engine/chat.py "Why is the sky blue?"
 """
-import argparse, json, time, urllib.error, urllib.request
+import argparse, sys, time
+from pathlib import Path
 
 from huggingface_hub import hf_hub_download
 from mlx_lm.utils import load_tokenizer
-from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "router"))
+from client import Refused, stream
 
 
 def answer(url, tok, messages, max_tokens):
@@ -16,26 +19,19 @@ def answer(url, tok, messages, max_tokens):
     x = tok.apply_chat_template(messages, add_generation_prompt=True, tokenize=True)
     ids = list(x["input_ids"]) if hasattr(x, "keys") else list(x)
     stop = sorted(tok.eos_token_ids)
-    body = json.dumps(dict(prompt=ids, max_tokens=max_tokens, stop=stop)).encode()
     start, first, tokens, shown = time.time(), None, [], ""
     try:
-        with urllib.request.urlopen(urllib.request.Request(url + "/generate", body, {"Content-Type": "application/json"})) as r:
-            for line in r:
-                line = json.loads(line)
-                if "error" in line:
-                    raise SystemExit(f"\nserver: {line['error']}")
-                if "token" not in line:  # only a sign of life
-                    continue
-                first = first or time.time()
-                tokens.append(line["token"])
-                text = tok.decode([t for t in tokens if t not in stop])
-                if not text.endswith("\ufffd"):  # half of a character: wait for the rest
-                    print(text[len(shown):], end="", flush=True)
-                    shown = text
-    except urllib.error.HTTPError as e:
-        raise SystemExit(f"server: {json.load(e)['error']}")
-    except urllib.error.URLError as e:
-        raise SystemExit(f"cannot reach {url} ({e.reason}). Is revenant_server running?")
+        for token in stream(url, dict(prompt=ids, max_tokens=max_tokens, stop=stop)):
+            first = first or time.time()
+            tokens.append(token)
+            text = tok.decode([t for t in tokens if t not in stop])
+            if not text.endswith("\ufffd"):  # half of a character: wait for the rest
+                print(text[len(shown):], end="", flush=True)
+                shown = text
+    except Refused as e:
+        raise SystemExit(f"\nserver: {e}")
+    except ConnectionError as e:
+        raise SystemExit(f"\ncannot reach {url}: {e}. Is it running?")
     if len(tokens) > 1:
         speed = (len(tokens) - 1) / (time.time() - first)
         print(f"\n[{len(tokens)} tokens, first after {first - start:.2f} s, then {speed:.0f} per second]")

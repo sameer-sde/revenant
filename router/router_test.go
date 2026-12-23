@@ -164,8 +164,49 @@ func TestTheStandbyTakesOver(t *testing.T) {
 	if len(jobs) != 2 || jobs[0].Backup != b.url() || b.calls.Load() != 1 {
 		t.Fatalf("the worker with the copies should continue: %+v", jobs)
 	}
-	if jobs[0].Key == "mine" || jobs[0].Key != jobs[1].Key || jobs[1].Backup != c.url() {
+	if jobs[0].Key != "mine" || jobs[1].Key != "mine" || jobs[1].Backup != c.url() {
 		t.Fatalf("one key for the whole request, and a new standby after the move: %+v", jobs)
+	}
+}
+
+func TestAnotherRouterGoesOn(t *testing.T) {
+	have := func(tokens int, f *fake) *fake {
+		inner := f.Server.Config.Handler
+		f.Server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet && r.URL.Path == "/copy" && r.URL.Query().Get("key") == "k 1&2" {
+				fmt.Fprintf(w, "{\"tokens\":%d}\n", tokens)
+				return
+			}
+			inner.ServeHTTP(w, r)
+		})
+		return f
+	}
+	a, b, c := newFake(t, good), have(64, newFake(t, good)), have(32, newFake(t, good))
+	_, url := start(t, a, b, c)
+	_, got, done, _ := ask(t, url, Job{Prompt: []int{1}, MaxTokens: 6, Key: "k 1&2", Delivered: []int{100, 101, 102}})
+	if !done || !reflect.DeepEqual(got, []int{103, 104, 105}) || b.calls.Load() != 1 {
+		t.Fatalf("tokens %v, and %d, %d, %d calls", got, a.calls.Load(), b.calls.Load(), c.calls.Load())
+	}
+}
+
+func TestUsersSeeSignsOfLife(t *testing.T) {
+	slow := func(call int, job Job, w http.ResponseWriter, r *http.Request) {
+		for i := 0; i < 11; i++ { // 2.2 s without a token
+			fmt.Fprintf(w, "{\"step\":%d}\n", i+1)
+			w.(http.Flusher).Flush()
+			time.Sleep(200 * time.Millisecond)
+		}
+		good(call, job, w, r)
+	}
+	_, url := start(t, newFake(t, slow))
+	res, err := http.Post(url+"/generate", "application/json", strings.NewReader(`{"prompt":[1],"max_tokens":3}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	all, _ := io.ReadAll(res.Body)
+	if n := strings.Count(string(all), "alive"); n < 1 || n > 4 || strings.Count(string(all), "token") != 3 {
+		t.Fatalf("got %q", all)
 	}
 }
 

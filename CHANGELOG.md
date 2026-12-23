@@ -5,6 +5,8 @@ details are in the [devlog](docs/DEVLOG.md).
 
 ## Unreleased
 
+- A crash of the router no longer loses answers: the client asks again with the tokens it
+  has, and any router continues. On an M4, 59 answers lost their router and 0 changed.
 - Cache copies on a standby worker, every 32 tokens, new entries only. For answers of up
   to 400 tokens, the median pause fell from 7.7 to 1.3 seconds, with 0 answers changed.
   Normal answers were about 2% slower.

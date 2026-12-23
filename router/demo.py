@@ -5,28 +5,19 @@ Starts two workers and a router, asks a question, and kills the worker that is
 answering with kill -9. The other worker finishes the answer. Then the same
 question is asked again without a crash, and the two answers are compared.
 
+With --crash router, the router is killed instead, and started again.
+
 Usage (after building the engine and the router):
   python router/demo.py
   python router/demo.py "Explain how rainbows form" --kill-after 80
 """
-import argparse, json, os, re, signal, sys, time, urllib.request
+import argparse, re, sys, time
 from pathlib import Path
 
+from client import stream
 from crash_test import ROOT, Cluster
 
 BLUE, GREEN, RED, DIM, END = ("\033[96m", "\033[92m", "\033[1;91m", "\033[2m", "\033[0m") if sys.stdout.isatty() else [""] * 5
-
-
-def stream(url, job):
-    """Yield the tokens of one answer as they arrive."""
-    request = urllib.request.Request(url + "/generate", json.dumps(job).encode(),
-                                     {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=300) as r:
-        for line in map(json.loads, r):
-            if "error" in line:
-                raise SystemExit(f"\nrouter: {line['error']}")
-            if "token" in line:
-                yield line["token"]
 
 
 def say(text):
@@ -39,6 +30,7 @@ def main():
 
     ap = argparse.ArgumentParser()
     ap.add_argument("question", nargs="?", default="Write a long story about a lighthouse keeper.")
+    ap.add_argument("--crash", choices=["worker", "router"], default="worker")
     ap.add_argument("--kill-after", type=int, default=100, help="tokens")
     ap.add_argument("--max-tokens", type=int, default=250)
     ap.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
@@ -58,11 +50,17 @@ def main():
     try:
         for i, p in enumerate(cluster.workers):
             say(f"{DIM}  worker {i + 1}: process {p.pid}{END}\n")
+        say(f"{DIM}  router:   process {cluster.router.pid}{END}\n")
         say(f"\nyou: {args.question}\n\n{BLUE}")
 
         tokens, shown, victim, killed, moved = [], "", None, None, None
         for token in stream(cluster.url, job):
-            if victim is not None and moved is None:
+            if killed and moved is None and args.crash == "router":
+                # Tokens the client had already read can still come first.
+                if len(tokens) > args.kill_after or time.time() - killed > 1:
+                    moved = time.time() - killed
+                    say(f"\n{GREEN}>>> a new router goes on after {moved:.1f} s\n\n")
+            elif victim is not None and moved is None:
                 # The router's log says where the answer moved. A token can still have
                 # been on its way from the old worker, so do not guess from the time.
                 m = re.search(r"attempt 2 on \S+ accepted through token (\d+)", Path(cluster.log.name).read_text())
@@ -75,11 +73,18 @@ def main():
                 say(text[len(shown):])
                 shown = text
             if len(tokens) == args.kill_after:
-                victim = next(i for i, w in enumerate(cluster.health()) if w["active"])
-                pid = cluster.workers[victim].pid
-                os.kill(pid, signal.SIGKILL)
+                if args.crash == "router":
+                    process, name = cluster.router, "the router"
+                else:
+                    victim = next(i for i, w in enumerate(cluster.health()) if w["active"])
+                    process, name = cluster.workers[victim], f"worker {victim + 1}"
+                process.kill()
                 killed = time.time()
-                say(f"\n\n{RED}>>> kill -9 {pid}   (worker {victim + 1}, after {len(tokens)} tokens){END}")
+                say(f"\n\n{RED}>>> kill -9 {process.pid}   ({name}, after {len(tokens)} tokens){END}")
+                if args.crash == "router":
+                    process.wait()
+                    time.sleep(1)
+                    cluster.start_router()
         say(f"{END}\n\n")
         if moved is None:
             raise SystemExit("The answer ended before the crash could show. Try a smaller --kill-after.")
