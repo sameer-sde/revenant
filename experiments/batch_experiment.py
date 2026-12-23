@@ -38,25 +38,25 @@ TESTS = ["restore/same", "restore/others", "restore/alone", "restore/8",
 
 
 class Batch:
-    """Requests decoded together. Our request is always row 0.
+    """Requests decoded together. Our request is row `row`, 0 unless stated.
 
     `caches` holds one single-request cache per row and `pending` the token each
     row feeds next. Merging copies the caches, so the originals can be reused.
     """
 
-    def __init__(self, model, caches, pending):
-        self.model, self.pending = model, list(pending)
+    def __init__(self, model, caches, pending, row=0):
+        self.model, self.pending, self.row = model, list(pending), row
         self.cache = [BatchKVCache.merge([c[i] for c in caches]) for i in range(len(caches[0]))]
 
     def step(self, forced=None):
-        """Feed every row's token. Return row 0's logits. `forced` sets row 0's next token."""
+        """Feed every row's token. Return our logits. `forced` sets our next token."""
         logits = self.model(mx.array(self.pending)[:, None], cache=self.cache)[:, -1].astype(mx.float32)
         nxt = mx.argmax(logits, axis=-1)
         mx.eval(logits, nxt, [(c.keys, c.values) for c in self.cache])
         self.pending = nxt.tolist()
         if forced is not None:
-            self.pending[0] = forced
-        return np.array(logits[0])
+            self.pending[self.row] = forced
+        return np.array(logits[self.row])
 
     def rows(self):
         """Every row as (single-request cache, pending token)."""

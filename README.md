@@ -17,7 +17,7 @@ workers die, and a study of whether the recovered answer is **the same answer**.
 | **Alone, one-by-one replay or restored cache, BF16** | Changed **0 of 114**, with identical logits |
 | **Exact cache copy, moved to a different batch, BF16** | Changed **42 of 60** answers |
 | **All of the above at FP32** | Changed **0 of 315** |
-| **Tests** | 32, on a tiny random model, no download needed |
+| **Tests** | 92, on a tiny random model, no download needed |
 
 ---
 
@@ -193,6 +193,7 @@ Details in [docs/ROADMAP.md](docs/ROADMAP.md).
 ```
 experiments/recovery_experiment.py   one request at a time
 experiments/batch_experiment.py      recovery into a batch with other requests
+experiments/cause_experiment.py      what about the batch changes the answer
 results/                             raw phase 0 data and printed tables
 tests/                               tests on a tiny random model
 docs/DESIGN.md                       the question, the methods, the planned system
