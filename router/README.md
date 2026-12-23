@@ -20,6 +20,16 @@ router/router --workers http://127.0.0.1:8081,http://127.0.0.1:8082
 Each of the last three needs its own terminal. The router speaks the same language as a
 worker, so `python engine/chat.py` works with it unchanged.
 
+## See it happen
+
+```bash
+python router/demo.py
+```
+
+One window: it starts two workers and a router, asks for a story, kills the worker that
+is answering with `kill -9`, and lets the other one finish. Then it asks again without a
+crash and compares the two answers.
+
 ## The crash test
 
 ```bash
