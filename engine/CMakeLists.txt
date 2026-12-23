@@ -21,11 +21,19 @@ FetchContent_Declare(json
   URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d)
 FetchContent_MakeAvailable(json)
 
-add_executable(revenant src/main.cpp src/model.cpp)
-target_compile_options(revenant PRIVATE -Wall -Wextra)
-target_link_libraries(revenant PRIVATE mlx nlohmann_json::nlohmann_json)
+add_library(engine STATIC src/model.cpp src/engine.cpp)
+target_include_directories(engine PUBLIC src)
+target_compile_options(engine PUBLIC -Wall -Wextra)
+target_link_libraries(engine PUBLIC mlx nlohmann_json::nlohmann_json)
+
+add_executable(revenant src/main.cpp)
+target_link_libraries(revenant PRIVATE engine)
 
 add_executable(slot_cache_test tests/slot_cache_test.cpp)
-target_include_directories(slot_cache_test PRIVATE src)
-target_compile_options(slot_cache_test PRIVATE -Wall)
-target_link_libraries(slot_cache_test PRIVATE mlx)
+target_link_libraries(slot_cache_test PRIVATE engine)
+
+add_executable(engine_test tests/engine_test.cpp)
+target_link_libraries(engine_test PRIVATE engine)
+
+add_executable(crash_test tests/crash_test.cpp)
+target_link_libraries(crash_test PRIVATE engine)

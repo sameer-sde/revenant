@@ -7,11 +7,17 @@
 
 namespace revenant {
 
-// KV cache of one layer for ONE request. The slot cache for many requests
-// will replace it.
+// KV cache of one layer for ONE request. Used to read a prompt, which is always
+// done alone and in one pass. SlotCache takes over from there.
 class KVCache {
  public:
   int length() const { return length_; }
+
+  // The position of the next token, for the rotary embedding.
+  int offsets() const { return length_; }
+
+  // The stored keys and values, exactly their length.
+  std::pair<mlx::core::array, mlx::core::array> contents() const { return {used(*keys_), used(*values_)}; }
 
   // Append keys and values of shape [1, heads, new tokens, head size] and
   // return everything stored so far.

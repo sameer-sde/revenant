@@ -56,6 +56,26 @@ def test_stops_at_a_stop_token(engine, tmp_path):
     assert got == full[:full.index(full[10]) + 1]
 
 
+def test_slot_cache(engine):
+    r = subprocess.run([str(engine.parent / "slot_cache_test")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_scheduler(engine, tmp_path):
+    make_model(tmp_path, False)
+    r = subprocess.run([str(engine.parent / "engine_test"), str(tmp_path)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_exact_after_a_crash(engine, tmp_path):
+    make_model(tmp_path, False)
+    prompts = [[(11 * i + 5 * j) % 200 for j in range(5 + i)] for i in range(20)]
+    job = tmp_path / "prompts.json"
+    job.write_text(json.dumps(dict(prompts=prompts, stop=[], run=2, crash_at=20, max_tokens=50)))
+    r = subprocess.run([str(engine.parent / "crash_test"), str(tmp_path), str(job)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
 def test_refuses_other_models(engine, tmp_path):
     make_model(tmp_path, True)
     (tmp_path / "config.json").write_text(json.dumps(dict(model_type="llama")))

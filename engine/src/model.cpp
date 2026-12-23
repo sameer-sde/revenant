@@ -38,7 +38,7 @@ Config Config::read(const std::string& model_dir) {
   };
 }
 
-Model::Model(const std::string& model_dir, mx::Dtype dtype) : config_(Config::read(model_dir)) {
+Model::Model(const std::string& model_dir, mx::Dtype dtype) : config_(Config::read(model_dir)), dtype_(dtype) {
   std::vector<mx::array> all;
   for (const auto& entry : std::filesystem::directory_iterator(model_dir)) {
     if (entry.path().extension() != ".safetensors") {
@@ -74,7 +74,8 @@ mx::array Model::norm(const mx::array& x, const std::string& name) const {
   return mx::fast::rms_norm(x, weight(name + ".weight"), config_.norm_eps);
 }
 
-mx::array Model::attention(const mx::array& x, const std::string& name, KVCache& cache) const {
+template <typename Cache>
+mx::array Model::attention(const mx::array& x, const std::string& name, Cache& cache, const Mask& mask) const {
   const int batch = x.shape(0), n = x.shape(1);
   const int head_size = config_.hidden / config_.heads;
 
@@ -82,7 +83,7 @@ mx::array Model::attention(const mx::array& x, const std::string& name, KVCache&
     return mx::transpose(mx::reshape(a, {batch, n, heads, head_size}), {0, 2, 1, 3});
   };
   auto rotate = [&](const mx::array& a) {
-    return mx::fast::rope(a, head_size, false, config_.rope_base, 1.0f, cache.length());
+    return mx::fast::rope(a, head_size, false, config_.rope_base, 1.0f, cache.offsets());
   };
 
   const auto queries = rotate(split(linear(x, name + ".q_proj"), config_.heads));
@@ -90,10 +91,9 @@ mx::array Model::attention(const mx::array& x, const std::string& name, KVCache&
   const auto new_values = split(linear(x, name + ".v_proj"), config_.kv_heads);
   const auto [keys, values] = cache.append(new_keys, new_values);
 
-  // A single new token may look at everything before it, so it needs no mask.
   const float scale = std::pow(static_cast<double>(head_size), -0.5);
   const auto out = mx::fast::scaled_dot_product_attention(
-      queries, keys, values, scale, /* window_size = */ -1, n > 1 ? "causal" : "");
+      queries, keys, values, scale, /* window_size = */ -1, mask.mode, mask.array);
   return linear(mx::reshape(mx::transpose(out, {0, 2, 1, 3}), {batch, n, config_.hidden}), name + ".o_proj");
 }
 
@@ -103,16 +103,27 @@ mx::array Model::mlp(const mx::array& x, const std::string& name) const {
   return linear(mx::multiply(mx::multiply(gate, mx::sigmoid(gate)), up), name + ".down_proj");
 }
 
-mx::array Model::forward(const mx::array& tokens, std::vector<KVCache>& cache) const {
+template <typename Cache>
+mx::array Model::run(const mx::array& tokens, std::vector<Cache>& cache, const Mask& mask) const {
   const auto& embeddings = weight("model.embed_tokens.weight");
   auto h = mx::take(embeddings, tokens, 0);
   for (int i = 0; i < config_.layers; i++) {
     const std::string layer = "model.layers." + std::to_string(i);
-    h = mx::add(h, attention(norm(h, layer + ".input_layernorm"), layer + ".self_attn", cache[i]));
+    h = mx::add(h, attention(norm(h, layer + ".input_layernorm"), layer + ".self_attn", cache[i], mask));
     h = mx::add(h, mlp(norm(h, layer + ".post_attention_layernorm"), layer + ".mlp"));
   }
   h = norm(h, "model.norm");
   return config_.tied_embeddings ? mx::matmul(h, mx::transpose(embeddings)) : linear(h, "lm_head");
+}
+
+mx::array Model::forward(const mx::array& tokens, std::vector<KVCache>& cache) const {
+  // A single new token may look at everything before it, so it needs no mask.
+  return run(tokens, cache, {tokens.shape(1) > 1 ? "causal" : "", std::nullopt});
+}
+
+mx::array Model::forward(const mx::array& tokens, std::vector<SlotCache>& cache) const {
+  // Every layer holds the same lengths, so one mask serves them all.
+  return run(tokens, cache, {"array", cache.at(0).mask()});
 }
 
 }  // namespace revenant

@@ -78,6 +78,17 @@ One entry per working day: what changed, what was learned, what's next.
 - `engine/`: Qwen2 in C++ on MLX, one request at a time. On a tiny random model on
   a Linux CPU, tokens and scores are bit for bit the same as mlx-lm.
 
+- On the M4 with Qwen2.5-1.5B at BF16: same tokens and identical scores on 3 of 3
+  prompts, about 34 ms per token.
+- Slot KV cache in C++, then batches of 6 to 15 rows with a waiting line, and
+  saving and resuming a request.
+- Scheduling rules: read a prompt alone in one pass, keep finished rows as spare
+  rows, clear spare rows after every step, and wait when all 15 rows are taken.
+- A failing recovery test turned out to be a bug in the test, which used a
+  temporary after it was destroyed. The trace showed that the tiny model repeated
+  one word, so a lost token could have gone unnoticed. Switched to one with varied answers.
+
 **Next**
-- Engine: the slot KV cache, then the scheduler.
+- Run the C++ crash test on the M4, for every batch size from 6 to 15.
+- Engine: limited memory, then an HTTP server.
 - Later: the near-tie warning, which matters less now that changes can be prevented.

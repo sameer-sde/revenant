@@ -33,6 +33,17 @@ class SlotCache {
   int rows() const { return static_cast<int>(lengths_.size()); }
   int length(int row) const { return lengths_.at(row); }
 
+  // Add empty rows at the end.
+  void add_rows(int n) {
+    namespace mx = mlx::core;
+    mx::Shape extra = keys_->shape();
+    extra[0] = n;
+    const auto space = mx::zeros(extra, keys_->dtype());
+    keys_ = mx::concatenate({*keys_, space}, 0);
+    values_ = mx::concatenate({*values_, space}, 0);
+    lengths_.resize(lengths_.size() + n, 0);
+  }
+
   // Put a request into a row, from position 0. Whatever was there is replaced.
   // keys and values: [1, heads, n, head_size].
   void place(int row, const array& keys, const array& values) {

@@ -2,8 +2,9 @@
 
 The C++ serving engine, built on MLX's C++ library.
 
-**Now:** loads Qwen2 and answers one request at a time.
-**Next:** the slot KV cache, then a scheduler that keeps batches at 6 to 15 rows.
+**Now:** serves many requests together in batches of 6 to 15 rows, and can save a
+request and continue it in another engine.
+**Next:** more users than rows under memory limits, then an HTTP server.
 
 ## Build
 
@@ -23,11 +24,34 @@ python engine/compare.py --quick
 
 Every prompt should show the same tokens and identical scores.
 
+## Check that answers survive a crash
+
+```bash
+python engine/crash_test.py --quick
+```
+
+One engine answers a prompt with 3 others. The request is saved after 40 tokens and
+continues in a second engine, next to different requests. Every row marked `same`
+should show 0 changed and 0 scores moved. The crash is simulated: both engines run
+in one process.
+
+## How requests are scheduled
+
+- A prompt is read alone, in one pass, then placed in a free row. The others pause
+  meanwhile. At most one prompt is read per step.
+- A batch has 6 to 15 rows. A finished request leaves a spare row, cleared after
+  every step. The batch goes back to 6 rows when nobody is left.
+- When all 15 rows are taken, requests wait, first come, first served.
+
 ## Files
 
 | File | What it does |
 |---|---|
-| `src/kv_cache.h` | KV cache of one layer, for one request |
+| `src/kv_cache.h` | KV cache of one layer, for reading one prompt |
+| `src/slot_cache.h` | KV cache of one layer, for many requests |
+| `src/engine.h`, `src/engine.cpp` | The scheduler, and saving and resuming requests |
 | `src/model.h`, `src/model.cpp` | Qwen2: loading and the forward pass |
-| `src/main.cpp` | Command line and the generation loop |
+| `src/main.cpp` | Command line for one request |
 | `compare.py` | Compares tokens and scores with mlx-lm |
+| `crash_test.py`, `tests/crash_test.cpp` | Exact answers after a simulated crash |
+| `tests/` | Tests of the slot cache and the scheduler |

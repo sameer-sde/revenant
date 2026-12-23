@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -6,6 +7,7 @@
 #include <mlx/mlx.h>
 
 #include "kv_cache.h"
+#include "slot_cache.h"
 
 namespace revenant {
 
@@ -23,19 +25,37 @@ class Model {
  public:
   Model(const std::string& model_dir, mlx::core::Dtype dtype);
 
-  // tokens: [1, n]. Returns logits [1, n, vocabulary].
+  // One request, any number of tokens. tokens: [1, n]. Returns logits [1, n, vocabulary].
   mlx::core::array forward(const mlx::core::array& tokens, std::vector<KVCache>& cache) const;
 
+  // Many requests, one token each. tokens: [rows, 1]. Returns logits [rows, 1, vocabulary].
+  mlx::core::array forward(const mlx::core::array& tokens, std::vector<SlotCache>& cache) const;
+
   std::vector<KVCache> new_cache() const { return std::vector<KVCache>(config_.layers); }
+  std::vector<SlotCache> new_slots(int rows) const {
+    return {static_cast<size_t>(config_.layers),
+            SlotCache(rows, config_.kv_heads, config_.hidden / config_.heads, dtype_)};
+  }
 
  private:
+  // What a new token may look at: "", "causal" or "array" with a mask.
+  struct Mask {
+    std::string mode;
+    std::optional<mlx::core::array> array;
+  };
+
+  template <typename Cache>
+  mlx::core::array run(const mlx::core::array& tokens, std::vector<Cache>& cache, const Mask& mask) const;
+  template <typename Cache>
+  mlx::core::array attention(const mlx::core::array& x, const std::string& name, Cache& cache, const Mask& mask) const;
+
   const mlx::core::array& weight(const std::string& name) const;
   mlx::core::array linear(const mlx::core::array& x, const std::string& name) const;
   mlx::core::array norm(const mlx::core::array& x, const std::string& name) const;
-  mlx::core::array attention(const mlx::core::array& x, const std::string& name, KVCache& cache) const;
   mlx::core::array mlp(const mlx::core::array& x, const std::string& name) const;
 
   Config config_;
+  mlx::core::Dtype dtype_;
   std::unordered_map<std::string, mlx::core::array> weights_;
 };
 

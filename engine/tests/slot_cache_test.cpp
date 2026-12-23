@@ -110,6 +110,15 @@ static void a_row_can_be_reused() {
   check(same(c.extract(1).first, mx::concatenate({numbers(1, 2, 3), row_of(numbers(3, 1, 7), 1)}, 2)), "other rows should be untouched");
 }
 
+static void rows_can_be_added() {
+  auto c = three_requests();
+  c.add_rows(2);
+  check(c.rows() == 5 && c.length(4) == 0, "there should be 5 rows, the new ones empty");
+  check(same(c.extract(2).first, numbers(1, 7, 5)), "old rows should be untouched");
+  c.append(numbers(5, 1, 7), numbers(5, 1, 8));
+  check(same(c.extract(4).first, row_of(numbers(5, 1, 7), 4)), "a new row should start at position 0");
+}
+
 int main() {
   const std::vector<std::pair<std::string, std::function<void()>>> tests = {
       {"starts empty", starts_empty},
@@ -120,6 +129,7 @@ int main() {
       {"many appends grow the cache", many_appends_grow_the_cache},
       {"a long request fits", a_long_request_fits},
       {"a row can be reused", a_row_can_be_reused},
+      {"rows can be added", rows_can_be_added},
   };
   int passed = 0;
   for (const auto& [name, test] : tests) {
