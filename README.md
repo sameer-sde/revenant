@@ -20,7 +20,7 @@ workers die, and a study of whether the recovered answer is **the same answer**.
 | **All of the above at FP32** | Changed **0 of 315** |
 | **What in the batch matters, BF16** | Padding that is not a multiple of 16, and crossing from 5 to 6 requests |
 | **With slots, inside a size group, BF16** | Changed **0 of 160** answers, at no measurable cost in speed |
-| **Tests** | 134, on a tiny random model, no download needed |
+| **Tests** | 142, on a tiny random model, no download needed |
 
 ---
 
@@ -271,7 +271,7 @@ that a deliberately corrupted cache is noticed.
 | Phase | Status |
 |---|---|
 | 0. Does recovery change answers? | ✅ Done |
-| 1. Engine in C++: slots, batching, preemption | Next |
+| 1. Engine in C++: slots, batching, preemption | 🔨 In progress |
 | 2. Cluster: router, prefill and decode workers | Planned |
 | 3. Recovery: survive `kill -9` | Planned |
 | 4. Proof: simulated crashes under [Phantom](https://github.com/sameer-sde/phantom-kv) | Planned |
@@ -282,6 +282,7 @@ Details in [docs/ROADMAP.md](docs/ROADMAP.md).
 ## Project structure
 
 ```
+engine/                              the serving engine in C++
 experiments/recovery_experiment.py   one request at a time
 experiments/batch_experiment.py      recovery into a batch with other requests
 experiments/cause_experiment.py      what about the batch changes the answer

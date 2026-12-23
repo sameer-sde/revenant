@@ -74,6 +74,10 @@ One entry per working day: what changed, what was learned, what's next.
   Wrong: 1.88 times as long at 10 users, and no faster with one user.
 - Decision: batches always hold 6 to 15 rows, filled up with spare rows.
 
+**Then: the engine starts**
+- `engine/`: Qwen2 in C++ on MLX, one request at a time. On a tiny random model on
+  a Linux CPU, tokens and scores are bit for bit the same as mlx-lm.
+
 **Next**
-- Start the engine in C++.
+- Engine: the slot KV cache, then the scheduler.
 - Later: the near-tie warning, which matters less now that changes can be prevented.
