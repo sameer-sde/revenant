@@ -19,6 +19,7 @@ it, word for word. Try it with [`python router/demo.py`](router/README.md).*
 
 | | |
 |---|---|
+| **Worker processes really killed or frozen, BF16** | **60** answers moved to another worker, **0** changed |
 | **Alone, one-pass recovery, BF16** | Changed **47 of 76** answers |
 | **Alone, one-by-one replay or restored cache, BF16** | Changed **0 of 114**, with identical logits |
 | **Exact cache copy, moved to a different batch, BF16** | Changed **42 of 60** answers |
@@ -260,6 +261,31 @@ it next to other requests. BF16, 20 prompts, up to 200 tokens, same model and ma
 | exact copy, 4 rows, the wrong size group | changes | **15/20** | 20/20 |
 
 Both engines run in one process, so this is still a simulated crash.
+
+---
+
+## The cluster: `kill -9` with real processes
+
+Two workers and a [router](router/), each its own process. Six users ask at once, one
+worker is lost in the middle, and every answer is compared with the one from a run
+without a crash. BF16, up to 120 tokens, 10 rounds of each kind, same model and machine.
+
+| Worker lost by | Answers | Lost their worker | Changed | Failed |
+|---|---|---|---|---|
+| `kill -9` | 60 | 30 | **0** | 0 |
+| freezing for 7 seconds, then waking up | 60 | 30 | **0** | 0 |
+
+**The cost is a pause.** Once a worker was given up on, new tokens came after 2.3 seconds
+(median). A killed worker is noticed at once, but a frozen one only after 5 seconds
+without progress, so the longest pause anyone saw was 8.1 seconds. The pause grows with
+the answer, because the new worker replays every delivered token.
+
+**Limits**
+
+- Both workers share one Mac and one GPU. No network between machines was tested.
+- With 0 of 60, the true rate could still be up to about 6% (95% range), and the 60
+  come from only 20 different prompts.
+- A crash of the router still loses the answers it was handling.
 
 ---
 

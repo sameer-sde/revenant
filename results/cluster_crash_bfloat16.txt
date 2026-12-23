@@ -1,0 +1,29 @@
+round 1/10  kill -9  after  54 tokens, 3 answers moved, 0 of 6 changed
+round 1/10  freeze   after  10 tokens, 3 answers moved, 0 of 6 changed
+round 2/10  kill -9  after  70 tokens, 3 answers moved, 0 of 6 changed
+round 2/10  freeze   after  56 tokens, 3 answers moved, 0 of 6 changed
+round 3/10  kill -9  after  66 tokens, 3 answers moved, 0 of 6 changed
+round 3/10  freeze   after  79 tokens, 3 answers moved, 0 of 6 changed
+round 4/10  kill -9  after  69 tokens, 3 answers moved, 0 of 6 changed
+round 4/10  freeze   after  41 tokens, 3 answers moved, 0 of 6 changed
+round 5/10  kill -9  after  17 tokens, 3 answers moved, 0 of 6 changed
+round 5/10  freeze   after  73 tokens, 3 answers moved, 0 of 6 changed
+round 6/10  kill -9  after  44 tokens, 3 answers moved, 0 of 6 changed
+round 6/10  freeze   after  14 tokens, 3 answers moved, 0 of 6 changed
+round 7/10  kill -9  after  65 tokens, 3 answers moved, 0 of 6 changed
+round 7/10  freeze   after  50 tokens, 3 answers moved, 0 of 6 changed
+round 8/10  kill -9  after  45 tokens, 3 answers moved, 0 of 6 changed
+round 8/10  freeze   after  75 tokens, 3 answers moved, 0 of 6 changed
+round 9/10  kill -9  after  61 tokens, 3 answers moved, 0 of 6 changed
+round 9/10  freeze   after  12 tokens, 3 answers moved, 0 of 6 changed
+round 10/10  kill -9  after  16 tokens, 3 answers moved, 0 of 6 changed
+round 10/10  freeze   after   5 tokens, 3 answers moved, 0 of 6 changed
+
+6 users at a time, 2 workers, bfloat16
+
+worker lost by    answers  changed  failed   longest pause, median    worst
+kill -9                60        0       0                  0.94 s   3.38 s
+freeze                 60        0       0                  2.93 s   8.12 s
+
+60 answers lost their worker and moved to another one. New tokens came 2309 ms after that (median).
+No user could tell from the words.

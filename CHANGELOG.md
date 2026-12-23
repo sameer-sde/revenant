@@ -3,6 +3,21 @@
 Each release marks a finished phase of the [roadmap](docs/ROADMAP.md). Day-by-day
 details are in the [devlog](docs/DEVLOG.md).
 
+## v0.2.0 (An answer survives `kill -9`)
+
+- **Engine** in C++ on MLX: Qwen2 with a slot KV cache, batches of 6 to 15 rows, a
+  waiting line, pausing, cancelling, and an HTTP server that streams tokens. For one
+  request, tokens and scores are bit for bit the same as mlx-lm.
+- **Exact in any batch:** a request saved in one engine and continued in another gave
+  the same answer in 240 of 240 runs, at every size from 6 to 15 rows.
+- **Router** in Go: when a worker is killed or frozen, another one continues the answer
+  after the last token the user got. A worker that wakes up late cannot reach the user.
+- **Crash test** with real processes on an M4: 60 answers lost their worker, 0 changed.
+  New tokens came after 2.3 seconds (median) once the loss was noticed.
+- **Demo:** `python router/demo.py` shows a crash and a recovery in one window.
+
+Not done yet: a crash of the router, a memory limit in the engine, and shorter pauses.
+
 ## v0.1.0 (Phase 0: does an answer survive a crash?)
 
 Four experiments on Qwen2.5-1.5B-Instruct, on a MacBook Air M4. The crash is

@@ -122,8 +122,11 @@ One entry per working day: what changed, what was learned, what's next.
   `kill -9` or a freeze, 0 changed. The pause grows with the answer, because the new
   worker replays it: 3.6 seconds after 100 tokens in the demo.
 
+- The full test on the M4: 120 answers, 60 of them lost their worker, 0 changed.
+  New tokens came 2.3 seconds after the loss was noticed (median).
+- Release v0.2.0.
+
 **Next**
-- The full crash test on the M4, with 10 rounds of each kind.
 - Shorten the pause.
 - Survive a crash of the router.
 - Engine: a memory limit, and speed compared with other engines.
