@@ -44,9 +44,11 @@ class Batch:
     row feeds next. Merging copies the caches, so the originals can be reused.
     """
 
+    merge = staticmethod(BatchKVCache.merge)  # how rows are laid out in memory
+
     def __init__(self, model, caches, pending, row=0):
         self.model, self.pending, self.row = model, list(pending), row
-        self.cache = [BatchKVCache.merge([c[i] for c in caches]) for i in range(len(caches[0]))]
+        self.cache = [self.merge([c[i] for c in caches]) for i in range(len(caches[0]))]
 
     def step(self, forced=None):
         """Feed every row's token. Return our logits. `forced` sets our next token."""
@@ -76,9 +78,9 @@ def top2_gap(logits):
     return float(b - a)
 
 
-def run_home(model, reqs, n, eos, k=None):
+def run_home(model, reqs, n, eos, k=None, kind=Batch):
     """Decode the first batch with no crash. Returns row 0's tokens, logits and all rows at k."""
-    batch = Batch(model, [c for c, _ in reqs], [int(l.argmax()) for _, l in reqs])
+    batch = kind(model, [c for c, _ in reqs], [int(l.argmax()) for _, l in reqs])
     logits, toks, all_logits, saved = reqs[0][1], [], [], None
     while True:
         t = int(logits.argmax())
