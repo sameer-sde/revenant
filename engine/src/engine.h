@@ -58,6 +58,9 @@ class Engine {
   void resume(Saved saved);
   Saved save(int id) const;  // the request keeps running here
 
+  // Forget a request, wherever it is. Returns false if it is not here.
+  bool cancel(int id);
+
   // Let in at most one request, then give every running one a step.
   std::vector<Output> step();
 
@@ -84,6 +87,7 @@ class Engine {
 
   void start(int rows);
   int find_row();
+  void free_row(int i);
   int find_victim() const;
   Saved save_row(int i) const;
   void let_someone_in(std::vector<Output>& out);

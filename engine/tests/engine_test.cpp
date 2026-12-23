@@ -164,6 +164,29 @@ static void a_paused_request_can_be_saved(const Model& model) {
   check(got == want, "it should continue exactly in another engine");
 }
 
+static void cancelling_leaves_the_others_alone(const Model& model) {
+  Engine engine(model, 6, 6, 3);
+  for (int id = 0; id < 9; id++) engine.submit(request(id, 30));
+  std::map<int, std::vector<int>> got;
+  auto step = [&] {
+    for (const auto& o : engine.step()) got[o.id].push_back(o.token);
+  };
+  while (!engine.paused()) step();
+  const int paused = *engine.paused();
+  check(engine.cancel(2), "a running request can be cancelled");
+  check(engine.cancel(paused), "a paused request can be cancelled");
+  check(engine.cancel(8), "a waiting request can be cancelled");
+  check(!engine.cancel(8) && !engine.cancel(77), "an unknown request cannot be cancelled");
+  while (!engine.idle()) step();
+  for (int id = 0; id < 8; id++) {
+    if (id == 2 || id == paused) continue;
+    Engine alone(model);
+    alone.submit(request(id, 30));
+    check(run(alone).at(id) == got.at(id), "everyone else should get their full, exact answer");
+  }
+  check(got[2].size() < 30 && got.count(8) == 0, "cancelled requests should stop");
+}
+
 static void restore_from_a_copy(const Model& model) { recovery(model, true); }
 static void replay_without_a_copy(const Model& model) { recovery(model, false); }
 
@@ -183,6 +206,7 @@ int main(int argc, char** argv) {
       {"replay without a copy", replay_without_a_copy},
       {"pausing is fair and exact", pausing_is_fair_and_exact},
       {"nobody is paused early", nobody_is_paused_early},
+      {"cancelling leaves the others alone", cancelling_leaves_the_others_alone},
       {"a paused request can be saved", a_paused_request_can_be_saved},
   };
   int passed = 0;

@@ -31,6 +31,8 @@ class Model {
   // Many requests, one token each. tokens: [rows, 1]. Returns logits [rows, 1, vocabulary].
   mlx::core::array forward(const mlx::core::array& tokens, std::vector<SlotCache>& cache) const;
 
+  int vocabulary() const { return weight("model.embed_tokens.weight").shape(0); }
+
   std::vector<KVCache> new_cache() const { return std::vector<KVCache>(config_.layers); }
   std::vector<SlotCache> new_slots(int rows) const {
     return {static_cast<size_t>(config_.layers),

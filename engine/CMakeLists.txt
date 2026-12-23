@@ -19,7 +19,15 @@ include(FetchContent)
 FetchContent_Declare(json
   URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
   URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d)
+FetchContent_Declare(httplib
+  URL https://github.com/yhirose/cpp-httplib/archive/refs/tags/v0.72.0.tar.gz
+  URL_HASH SHA256=9de44ef21c61ed0ab09d2f3d3ee31fb3d51b7c2926c6da4623f409df8ba2f510)
 FetchContent_MakeAvailable(json)
+FetchContent_GetProperties(httplib)
+if(NOT httplib_POPULATED)
+  FetchContent_Populate(httplib)  # one header, so there is nothing to build
+endif()
+find_package(Threads REQUIRED)
 
 add_library(engine STATIC src/model.cpp src/engine.cpp)
 target_include_directories(engine PUBLIC src)
@@ -28,6 +36,10 @@ target_link_libraries(engine PUBLIC mlx nlohmann_json::nlohmann_json)
 
 add_executable(revenant src/main.cpp)
 target_link_libraries(revenant PRIVATE engine)
+
+add_executable(revenant_server src/server.cpp)
+target_include_directories(revenant_server SYSTEM PRIVATE ${httplib_SOURCE_DIR})
+target_link_libraries(revenant_server PRIVATE engine Threads::Threads)
 
 add_executable(slot_cache_test tests/slot_cache_test.cpp)
 target_link_libraries(slot_cache_test PRIVATE engine)

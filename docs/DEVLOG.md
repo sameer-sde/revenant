@@ -98,6 +98,16 @@ One entry per working day: what changed, what was learned, what's next.
 - Found while checking the plan: a request that waited 10 seconds to get in would have
   been the newest, and so the first to be paused. It now keeps its row.
 
+- Pausing on the M4: a request that was restored, then paused and brought back, gave
+  the same answer in 40 of 40 runs.
+- HTTP server: one thread owns the engine, connections pass it messages, and leaving
+  cancels a request. MLX streams belong to a thread, so the model is loaded there too.
+- Considered pausing a user whose buffer is full. Not needed: the tokens of a whole
+  answer are a few KB, while a paused request holds megabytes of cache.
+- Bug found by hand: two servers could start on the same port, because the HTTP
+  library allows it by default. The second one now refuses to start.
+
 **Next**
-- Engine: an HTTP server with streaming, then a memory limit.
+- Cluster: several servers behind a router.
+- Engine: a memory limit, and speed compared with other engines.
 - Later: the near-tie warning, which matters less now that changes can be prevented.

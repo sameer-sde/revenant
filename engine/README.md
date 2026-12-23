@@ -3,8 +3,8 @@
 The C++ serving engine, built on MLX's C++ library.
 
 **Now:** serves many requests together in batches of 6 to 15 rows, and can save a
-request and continue it in another engine.
-**Next:** an HTTP server with streaming, then a memory limit.
+request and continue it in another engine. An HTTP server streams the answers.
+**Next:** several of these servers behind a router.
 
 ## Build
 
@@ -15,6 +15,39 @@ README, active. MLX's C++ library is taken from that environment.
 cmake -S engine -B engine/build
 cmake --build engine/build -j
 ```
+
+## Chat with it
+
+```bash
+engine/build/revenant_server --model "$(python engine/chat.py --where)"
+```
+
+Then, in another terminal:
+
+```bash
+python engine/chat.py
+```
+
+## Server
+
+`POST /generate` takes token ids, not text, and streams one JSON object per line.
+The router will handle text. Recovery needs the exact tokens anyway.
+
+| Field | Meaning |
+|---|---|
+| `prompt` | Token ids |
+| `max_tokens` | Default 200. Prompt and answer together can be at most 4095, where MLX changes its attention code |
+| `stop` | Token ids that end the answer |
+| `delivered` | Tokens the user already has. They are replayed, and only new ones are sent. This is how an answer continues after a crash |
+
+`GET /health` shows how many requests are running and waiting.
+
+- One thread owns the engine. Connections only pass it messages.
+- When a user leaves, their request is cancelled and its row is freed.
+- The engine never waits for a slow reader. Unsent tokens are kept, which is cheap: a
+  few bytes each, against about 29 KB of cache. A reader who takes nothing for 10
+  seconds once the network buffers are full is dropped.
+- More than 100 waiting requests: new ones get error 503.
 
 ## Check it against Python
 
@@ -61,6 +94,8 @@ This handles a shortage of rows, not of memory. The engine has no memory limit y
 | `src/engine.h`, `src/engine.cpp` | The scheduler, and saving and resuming requests |
 | `src/model.h`, `src/model.cpp` | Qwen2: loading and the forward pass |
 | `src/main.cpp` | Command line for one request |
+| `src/server.cpp` | HTTP server |
+| `chat.py` | Chat in the terminal |
 | `compare.py` | Compares tokens and scores with mlx-lm |
 | `crash_test.py`, `tests/crash_test.cpp` | Exact answers after a simulated crash |
 | `tests/` | Tests of the slot cache and the scheduler |

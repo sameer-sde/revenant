@@ -94,6 +94,27 @@ int Engine::find_row() {
   return rows() - 1;
 }
 
+void Engine::free_row(int i) {
+  rows_[i].reset();
+  for (auto& layer : cache_) {
+    layer.clear(i);
+  }
+}
+
+bool Engine::cancel(int id) {
+  for (int i = 0; i < rows(); i++) {
+    if (rows_[i] && rows_[i]->request.id == id) {
+      free_row(i);
+      return true;
+    }
+  }
+  if (paused() == id) {
+    paused_.reset();
+    return true;
+  }
+  return std::erase_if(waiting_, [&](const Waiting& w) { return w.saved.request.id == id; }) > 0;
+}
+
 // The request to pause, or -1 if everyone is safe. It is the newest one, except:
 //  - the oldest is never paused, so someone always gets to finish
 //  - nobody is paused twice
@@ -132,10 +153,7 @@ void Engine::let_someone_in(std::vector<Output>& out) {
     return;
   }
   paused_ = Waiting{save_row(at), rows_[at]->arrival, steps_, false};
-  rows_[at].reset();
-  for (auto& layer : cache_) {
-    layer.clear(at);
-  }
+  free_row(at);
   Waiting next = std::move(waiting_.front());
   waiting_.pop_front();
   next.can_be_paused = false;
@@ -175,9 +193,7 @@ void Engine::admit(Waiting next, int at, std::vector<Output>& out) {
     if (row.delivered.empty()) {
       out.push_back(deliver(row, mx::argmax(scores).item<uint32_t>(), scores));
       if (out.back().done) {
-        for (auto& layer : cache_) {
-          layer.clear(at);
-        }
+        free_row(at);
         return;
       }
     }
@@ -219,11 +235,8 @@ std::vector<Output> Engine::step() {
       if (!out.back().done) {
         continue;
       }
-      row.reset();
     }
-    for (auto& layer : cache_) {
-      layer.clear(i);
-    }
+    free_row(i);
   }
   return out;
 }
