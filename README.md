@@ -6,11 +6,14 @@
 An LLM serving cluster, built from scratch, that keeps answering when its
 workers die, and a study of whether the recovered answer is **the same answer**.
 
-> **Status: phase 0 done.** Recovery at BF16 can keep an answer exactly, if the
-> request keeps the same shape. Crashes are simulated so far: no process has been
-> killed in the results below. The C++ engine passes the same test, and a router now
-> moves answers between worker processes that really are killed. Results on a real
-> model come next.
+![An answer survives kill -9: worker 1 is killed after 100 tokens, worker 2 continues 3.6 seconds later, and all 250 tokens match an answer without a crash](docs/demo.gif)
+
+*Real processes, real time: worker 1 dies in the middle of a sentence and worker 2 finishes
+it, word for word. Try it with [`python router/demo.py`](router/README.md).*
+
+> **Status:** the experiments are done, and a C++ engine and a Go router keep answers exact
+> when a worker is killed or frozen. A crash of the router itself still loses the answers
+> it was handling. The phase 0 results below used simulated crashes.
 
 ## Results at a glance
 

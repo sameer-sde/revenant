@@ -118,8 +118,13 @@ One entry per working day: what changed, what was learned, what's next.
   and moving their work caused more false alarms until requests failed. The router now
   refuses less than 2 seconds.
 
+- First run with Qwen2.5-1.5B on the M4: 24 answers, 12 of them lost their worker to
+  `kill -9` or a freeze, 0 changed. The pause grows with the answer, because the new
+  worker replays it: 3.6 seconds after 100 tokens in the demo.
+
 **Next**
-- Kill workers with a real model on the M4.
+- The full crash test on the M4, with 10 rounds of each kind.
+- Shorten the pause.
 - Survive a crash of the router.
 - Engine: a memory limit, and speed compared with other engines.
 - Later: the near-tie warning, which matters less now that changes can be prevented.
