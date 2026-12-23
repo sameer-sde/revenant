@@ -21,12 +21,22 @@ struct Request {
 // Everything needed to continue a request somewhere else.
 //
 // The cache holds the prompt and all delivered tokens except the last, which was
-// sent to the user but not fed back yet. An empty cache is fine too: the
-// delivered tokens are then replayed one at a time.
+// sent to the user but not fed back yet. An empty cache is fine too: the prompt is
+// read again and the delivered tokens are replayed one at a time. `block` shortens
+// that. It holds the cache of the first few delivered tokens, without the prompt.
 struct Saved {
   Request request;
   std::vector<int> delivered;
   std::vector<std::pair<mlx::core::array, mlx::core::array>> cache;  // one per layer
+  std::optional<mlx::core::array> block;  // see Model::block_shape
+};
+
+// The cache of delivered tokens from..from + n, to be kept somewhere else.
+struct Copy {
+  int id;
+  int from;
+  std::vector<int> tokens;
+  mlx::core::array block;
 };
 
 struct Output {
@@ -64,6 +74,11 @@ class Engine {
   // Let in at most one request, then give every running one a step.
   std::vector<Output> step();
 
+  // New cache entries of every request that has at least `every` of them. Entries
+  // never change once written, so each is copied once. The prompt is left out: it can
+  // be read again in one pass, with exactly the same result.
+  std::vector<Copy> copy_new(int every);
+
   int rows() const { return static_cast<int>(rows_.size()); }
   int running() const;
   int waiting() const { return static_cast<int>(waiting_.size()); }
@@ -77,12 +92,14 @@ class Engine {
     size_t fed;         // how many delivered tokens the cache already holds
     long arrival;       // smaller came earlier
     bool can_be_paused;
+    size_t copied = 0;  // how many of them copy_new has returned
   };
   struct Waiting {
     Saved saved;
     long arrival;
     long since;  // the step it started waiting
     bool can_be_paused = true;
+    size_t copied = 0;
   };
 
   void start(int rows);

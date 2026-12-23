@@ -187,6 +187,49 @@ static void cancelling_leaves_the_others_alone(const Model& model) {
   check(got[2].size() < 30 && got.count(8) == 0, "cancelled requests should stop");
 }
 
+// Copies made while the request runs, joined, and cut to what is usable.
+static void continue_from_copies(const Model& model) {
+  Engine alone(model), first(model);
+  alone.submit(request(5, 90));
+  const auto want = run(alone).at(5);
+  for (int id = 3; id < 8; id++) first.submit(request(id, 90));
+  std::vector<int> delivered;
+  std::vector<mx::array> blocks;
+  size_t copied = 0;
+  while (delivered.size() < 75) {
+    for (const auto& o : first.step()) {
+      if (o.id == 5) delivered.push_back(o.token);
+    }
+    for (const auto& c : first.copy_new(16)) {
+      if (c.id != 5) continue;
+      check(c.from == static_cast<int>(copied), "every entry should be copied once, in order");
+      check(std::equal(c.tokens.begin(), c.tokens.end(), delivered.begin() + copied), "a copy should name its tokens");
+      copied += c.tokens.size();
+      blocks.push_back(c.block);
+    }
+  }
+  check(copied == 64, "four copies of 16 should have been made");
+  const auto all = mx::concatenate(blocks, 0);
+  for (const int n : {1, 16, 40, 64}) {  // 40 cuts through the middle of a copy
+    Engine second(model);
+    for (int id = 20; id < 27; id++) second.submit(request(id, 12));
+    Saved saved{request(5, 90), delivered, {}, mx::slice(all, {0, 0, 0, 0}, {n, all.shape(1), all.shape(2), all.shape(3)})};
+    second.resume(saved);
+    auto got = delivered;
+    const auto rest = run(second).at(5);
+    got.insert(got.end(), rest.begin(), rest.end());
+    check(got == want, "the answer should be exact from " + std::to_string(n) + " copied tokens");
+  }
+  Engine third(model);
+  Saved bad{request(5, 90), {delivered.begin(), delivered.begin() + 64}, {}, all};
+  try {
+    third.resume(bad);
+  } catch (const std::invalid_argument&) {
+    return;
+  }
+  check(false, "a block that holds the last delivered token should be refused");
+}
+
 static void restore_from_a_copy(const Model& model) { recovery(model, true); }
 static void replay_without_a_copy(const Model& model) { recovery(model, false); }
 
@@ -204,6 +247,7 @@ int main(int argc, char** argv) {
       {"stops at a stop token", stops_at_a_stop_token},
       {"restore from a copy", restore_from_a_copy},
       {"replay without a copy", replay_without_a_copy},
+      {"continue from copies", continue_from_copies},
       {"pausing is fair and exact", pausing_is_fair_and_exact},
       {"nobody is paused early", nobody_is_paused_early},
       {"cancelling leaves the others alone", cancelling_leaves_the_others_alone},

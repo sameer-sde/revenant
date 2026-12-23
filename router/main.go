@@ -20,6 +20,7 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:8080", "address to listen on")
 	silence := flag.Duration("silence", 5*time.Second, "give up on a worker that shows no progress for this long")
 	patience := flag.Duration("patience", 30*time.Second, "how long a request may wait for any worker")
+	copies := flag.Bool("copies", true, "keep copies of the cache on a second worker, for shorter pauses")
 	flag.Parse()
 	if *workers == "" {
 		log.Fatal("--workers is required")
@@ -30,7 +31,7 @@ func main() {
 		log.Fatal("--silence must be at least 2s")
 	}
 	r := NewRouter(strings.Split(*workers, ","), Options{
-		Silence: *silence, Patience: *patience, MaxLost: 5, HealthEvery: 500 * time.Millisecond})
+		Silence: *silence, Patience: *patience, MaxLost: 5, HealthEvery: 500 * time.Millisecond, Copies: *copies})
 	r.Watch(context.Background())
 	l, err := net.Listen("tcp", *listen)
 	if err != nil {

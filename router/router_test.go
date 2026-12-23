@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -140,6 +141,31 @@ func TestWorkerDiesInTheMiddle(t *testing.T) {
 	_, url := start(t, newFake(t, bad), newFake(t, bad), newFake(t, good))
 	for i := 0; i < 5; i++ {
 		expect(t, url, 12)
+	}
+}
+
+func TestTheStandbyTakesOver(t *testing.T) {
+	var jobs []Job
+	var mu sync.Mutex
+	note := func(job Job) {
+		mu.Lock()
+		jobs = append(jobs, job)
+		mu.Unlock()
+	}
+	bad := func(_ int, job Job, w http.ResponseWriter, _ *http.Request) { note(job); answer(w, job, 4); die() }
+	fine := func(call int, job Job, w http.ResponseWriter, r *http.Request) { note(job); good(call, job, w, r) }
+	a, b, c := newFake(t, bad), newFake(t, fine), newFake(t, fine)
+	r, url := start(t, a, b, c)
+	r.opt.Copies = true
+	// A user must not choose where a worker connects to.
+	if _, got, _, _ := ask(t, url, Job{Prompt: []int{1}, MaxTokens: 9, Key: "mine", Backup: "http://evil"}); len(got) != 9 {
+		t.Fatalf("tokens %v", got)
+	}
+	if len(jobs) != 2 || jobs[0].Backup != b.url() || b.calls.Load() != 1 {
+		t.Fatalf("the worker with the copies should continue: %+v", jobs)
+	}
+	if jobs[0].Key == "mine" || jobs[0].Key != jobs[1].Key || jobs[1].Backup != c.url() {
+		t.Fatalf("one key for the whole request, and a new standby after the move: %+v", jobs)
 	}
 }
 

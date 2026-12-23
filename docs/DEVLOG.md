@@ -126,8 +126,22 @@ One entry per working day: what changed, what was learned, what's next.
   New tokens came 2.3 seconds after the loss was noticed (median).
 - Release v0.2.0.
 
+- Copies of the cache on a standby worker, every 32 tokens, new entries only. Pause after
+  a loss was noticed on the tiny model: 1060 ms without copies, 54 ms with them (median).
+- Found while building it: a copy can be ahead of the user, because the worker died with
+  tokens still on their way. The cache has to be cut back to what was delivered.
+- The plan had attempt numbers on copies. Checking the tokens is enough: recovery is
+  exact, so equal tokens mean equal cache bits.
+- Bug found by the tests: clients sent JSON with a form content type, which the HTTP
+  library limits to 8 KB. A long chat would have been refused.
+
+- On the M4, answers of up to 400 tokens: the median pause after a loss was noticed fell
+  from 7.7 to 1.3 seconds. 31 answers lost their worker, 0 changed.
+- Normal answers looked 26% slower with copies. That run had come second, on a hot
+  laptop. Alternating off, on, on, off gave about 2%, and runs without copies alone went
+  from 65 to 90 ms per token. Same mistake as the first timing test: a fixed order.
+
 **Next**
-- Shorten the pause.
 - Survive a crash of the router.
 - Engine: a memory limit, and speed compared with other engines.
 - Later: the near-tie warning, which matters less now that changes can be prevented.

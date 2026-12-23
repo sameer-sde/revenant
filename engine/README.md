@@ -38,6 +38,7 @@ The router will handle text. Recovery needs the exact tokens anyway.
 | `prompt` | Token ids |
 | `max_tokens` | Default 200. Prompt and answer together can be at most 4095, where MLX changes its attention code |
 | `stop` | Token ids that end the answer |
+| `key`, `backup` | Set by the [router](../router/README.md): send copies of the cache to another worker |
 | `delivered` | Tokens the user already has. They are replayed, and only new ones are sent. This is how an answer continues after a crash |
 
 `GET /health` shows how many requests are running and waiting.
@@ -97,6 +98,7 @@ This handles a shortage of rows, not of memory. The engine has no memory limit y
 | `src/model.h`, `src/model.cpp` | Qwen2: loading and the forward pass |
 | `src/main.cpp` | Command line for one request |
 | `src/server.cpp` | HTTP server |
+| `src/copies.h` | Cache copies between workers |
 | `chat.py` | Chat in the terminal |
 | `compare.py` | Compares tokens and scores with mlx-lm |
 | `crash_test.py`, `tests/crash_test.cpp` | Exact answers after a simulated crash |

@@ -19,7 +19,7 @@ def answer(url, tok, messages, max_tokens):
     body = json.dumps(dict(prompt=ids, max_tokens=max_tokens, stop=stop)).encode()
     start, first, tokens, shown = time.time(), None, [], ""
     try:
-        with urllib.request.urlopen(urllib.request.Request(url + "/generate", body)) as r:
+        with urllib.request.urlopen(urllib.request.Request(url + "/generate", body, {"Content-Type": "application/json"})) as r:
             for line in r:
                 line = json.loads(line)
                 if "error" in line:

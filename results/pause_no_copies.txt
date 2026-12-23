@@ -1,0 +1,16 @@
+round 1/3  kill -9  after 202 tokens, 3 answers moved, 0 of 6 changed
+round 1/3  freeze   after  25 tokens, 3 answers moved, 0 of 6 changed
+round 2/3  kill -9  after 266 tokens, 3 answers moved, 0 of 6 changed
+round 2/3  freeze   after 212 tokens, 3 answers moved, 0 of 6 changed
+round 3/3  kill -9  after 249 tokens, 1 answers moved, 0 of 6 changed
+round 3/3  freeze   after 116 tokens, 3 answers moved, 0 of 6 changed
+
+6 users at a time, 2 workers, bfloat16, no copies
+
+worker lost by    answers  changed  failed   longest pause, median    worst
+kill -9                18        0       0                  0.42 s  11.35 s
+freeze                 18        0       0                  3.30 s  14.95 s
+
+Without a crash: 67.6 ms per token (median).
+16 answers lost their worker and moved to another one. New tokens came 7738 ms after that (median).
+No user could tell from the words.

@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "experiments"))
 
 
 class Cluster:
-    def __init__(self, model, dtype, silence, server, router, workers=2):
+    def __init__(self, model, dtype, silence, server, router, workers=2, copies=True):
         self.model, self.dtype, self.server = str(model), dtype, str(server)
         self.log = tempfile.NamedTemporaryFile("w+", suffix=".log", delete=False)
         self.workers, self.ports = [], []
@@ -33,7 +33,7 @@ class Cluster:
                 self.workers.append(None)
                 self.ports.append(0)
                 self.start_worker(i)
-            self.router, self.url = self._start([str(router), "--listen", "127.0.0.1:0", "--silence", silence,
+            self.router, self.url = self._start([str(router), "--listen", "127.0.0.1:0", "--silence", silence, f"--copies={str(copies).lower()}",
                                                  "--workers", ",".join(f"http://127.0.0.1:{p}" for p in self.ports)])
             self.wait_until_up()
         except BaseException:
@@ -74,7 +74,7 @@ def ask(url, job, tokens, times, problems):
     """One user. Tokens and their arrival times are added as they come."""
     try:
         body = json.dumps(job).encode()
-        with urllib.request.urlopen(urllib.request.Request(url + "/generate", body), timeout=300) as r:
+        with urllib.request.urlopen(urllib.request.Request(url + "/generate", body, {"Content-Type": "application/json"}), timeout=300) as r:
             done = False
             for text in r:
                 x = json.loads(text)
@@ -116,6 +116,20 @@ def one_round(cluster, jobs, how=None, after=0, victim=0):
     return got, hit
 
 
+def real_prompts(model):
+    """The model's folder, the prompts as tokens, and the tokens that end an answer."""
+    from huggingface_hub import hf_hub_download
+    from mlx_lm.utils import load_tokenizer
+    from recovery_experiment import PROMPTS
+    folder = Path(model) if Path(model).is_dir() else Path(
+        hf_hub_download(model, "config.json", local_files_only=True)).parent
+    tok, prompts = load_tokenizer(folder), []
+    for text in PROMPTS:
+        x = tok.apply_chat_template([{"role": "user", "content": text}], add_generation_prompt=True, tokenize=True)
+        prompts.append(list(x["input_ids"]) if hasattr(x, "keys") else list(x))
+    return folder, prompts, sorted(tok.eos_token_ids)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
@@ -125,6 +139,7 @@ def main():
     ap.add_argument("--rounds", type=int, default=10, help="rounds of each kind")
     ap.add_argument("--silence", type=float, default=5, help="seconds before the router gives up on a silent worker")
     ap.add_argument("--freeze", type=float, default=7, help="seconds a frozen worker stays frozen")
+    ap.add_argument("--no-copies", action="store_true", help="recover by replaying everything")
     ap.add_argument("--jobs", type=Path, help="JSON file with token prompts, instead of real ones")
     ap.add_argument("--server", type=Path, default=ROOT / "engine/build/revenant_server")
     ap.add_argument("--router", type=Path, default=ROOT / "router/router")
@@ -138,19 +153,11 @@ def main():
     if args.jobs:
         folder, prompts, stop = args.model, json.loads(args.jobs.read_text()), []
     else:
-        from huggingface_hub import hf_hub_download
-        from mlx_lm.utils import load_tokenizer
-        from recovery_experiment import PROMPTS
-        folder = Path(args.model) if Path(args.model).is_dir() else Path(
-            hf_hub_download(args.model, "config.json", local_files_only=True)).parent
-        tok, prompts = load_tokenizer(folder), []
-        for text in PROMPTS:
-            x = tok.apply_chat_template([{"role": "user", "content": text}], add_generation_prompt=True, tokenize=True)
-            prompts.append(list(x["input_ids"]) if hasattr(x, "keys") else list(x))
-        stop = sorted(tok.eos_token_ids)
+        folder, prompts, stop = real_prompts(args.model)
 
     rng, results = random.Random(0), {"kill -9": [], "freeze": []}
-    cluster = Cluster(folder, args.dtype, f"{args.silence}s", args.server, args.router)
+    speeds = []
+    cluster = Cluster(folder, args.dtype, f"{args.silence}s", args.server, args.router, copies=not args.no_copies)
     cluster.freeze = args.freeze
     try:
         for r in range(rounds):
@@ -159,6 +166,7 @@ def main():
             calm, _ = one_round(cluster, jobs)
             if any(p for _, _, p in calm):
                 raise RuntimeError(f"a round without a crash failed: {[p for _, _, p in calm if p]}")
+            speeds += [(t[-1] - t[0]) * 1000 / (len(t) - 1) for _, t, _ in calm if len(t) > 1]
             for how in results:
                 after = rng.randint(5, args.max_tokens * 2 // 3)
                 got, hit = one_round(cluster, jobs, how, after, victim=rng.randrange(2))
@@ -175,13 +183,14 @@ def main():
 
     lost = len(re.findall(r"request \d+: lost", log))
     waits = [int(x) for x in re.findall(r"continued after (\d+) ms", log)]
-    print(f"\n{args.users} users at a time, 2 workers, {args.dtype}\n")
+    print(f"\n{args.users} users at a time, 2 workers, {args.dtype}, {'no copies' if args.no_copies else 'copies every 32 tokens'}\n")
     print(f"{'worker lost by':<16}{'answers':>9}{'changed':>9}{'failed':>8}{'longest pause, median':>24}{'worst':>9}")
     for how, r in results.items():
         gaps = [x["gap"] for x in r]
         print(f"{how:<16}{len(r):>9}{sum(not x['same'] for x in r):>9}{sum(not x['ended'] for x in r):>8}"
               f"{statistics.median(gaps):>22.2f} s{max(gaps):>7.2f} s")
-    print(f"\n{lost} answers lost their worker and moved to another one."
+    print(f"\nWithout a crash: {statistics.median(speeds):.1f} ms per token (median).")
+    print(f"{lost} answers lost their worker and moved to another one."
           + (f" New tokens came {statistics.median(waits):.0f} ms after that (median)." if waits else ""))
     ok = lost > 0 and all(x["same"] and x["ended"] for r in results.values() for x in r)
     print("No user could tell from the words." if ok else f"NOT exact. The log is {cluster.log.name}")

@@ -23,7 +23,8 @@ def server(engine, tmp_path_factory):
 
 
 def post(url, **body):
-    return urllib.request.urlopen(urllib.request.Request(url + "/generate", json.dumps(body).encode()), timeout=60)
+    return urllib.request.urlopen(urllib.request.Request(url + "/generate", json.dumps(body).encode(),
+                                                         {"Content-Type": "application/json"}), timeout=60)
 
 
 def ask(url, **body):
@@ -74,6 +75,10 @@ def test_signs_of_life_while_waiting(server):
     for r in stay:
         r.close()
     wait_for(server, running=0)
+
+
+def test_a_long_prompt(server):
+    assert len(ask(server, prompt=[150] * 3500, max_tokens=5)) == 5
 
 
 def test_stop_token(server):

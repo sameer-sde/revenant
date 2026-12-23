@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/rand/v2"
 	"net/http"
+	"strconv"
 	"sync/atomic"
 	"time"
 )
@@ -20,6 +22,11 @@ type Job struct {
 	MaxTokens int   `json:"max_tokens"`
 	Stop      []int `json:"stop"`
 	Delivered []int `json:"delivered"`
+
+	// Set by the router, never by the user. The worker sends copies of its cache to
+	// Backup, under Key, so that Backup can take over with a short replay.
+	Key    string `json:"key,omitempty"`
+	Backup string `json:"backup,omitempty"`
 }
 
 type Options struct {
@@ -27,6 +34,7 @@ type Options struct {
 	Patience    time.Duration // how long a request may wait for any worker
 	MaxLost     int           // give up on a request that lost this many workers
 	HealthEvery time.Duration
+	Copies      bool // keep copies of the cache on a second worker
 }
 
 // Router sends each request to a worker, and moves it to another one if that
@@ -36,11 +44,13 @@ type Router struct {
 	client  *http.Client
 	opt     Options
 	lastID  atomic.Int64
+	name    string // makes keys differ between routers, and after a restart
 }
 
 func NewRouter(urls []string, opt Options) *Router {
 	// A new connection per attempt, so that a dead worker's connection is never reused.
-	r := &Router{client: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}, opt: opt}
+	r := &Router{client: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}, opt: opt,
+		name: strconv.FormatUint(rand.Uint64(), 36)}
 	for _, u := range urls {
 		r.workers = append(r.workers, &Worker{URL: u})
 	}
@@ -70,9 +80,9 @@ type rejected struct {
 
 func (e *rejected) Error() string { return fmt.Sprintf("rejected with status %d", e.status) }
 
-// pick returns the worker with the fewest attempts, and counts this one. It
-// avoids `not` unless there is nobody else.
-func (r *Router) pick(not *Worker) *Worker {
+// idlest returns the worker that is up and has the fewest attempts. It avoids
+// `not` unless there is nobody else.
+func (r *Router) idlest(not *Worker) *Worker {
 	var best *Worker
 	least := 0
 	for _, w := range r.workers {
@@ -85,6 +95,16 @@ func (r *Router) pick(not *Worker) *Worker {
 		if up && (best == nil || active < least) {
 			best, least = w, active
 		}
+	}
+	return best
+}
+
+// pick chooses the worker for an attempt, and counts it. The one that holds copies
+// of the request's cache comes first, if it is up.
+func (r *Router) pick(not, holder *Worker) *Worker {
+	best := holder
+	if best == nil || !best.isUp() {
+		best = r.idlest(not)
 	}
 	if best != nil {
 		best.mu.Lock()
@@ -100,13 +120,14 @@ func (r *Router) Run(ctx context.Context, id int64, job Job, emit func(token int
 	// Never nil, because nil becomes null in JSON and a worker wants a list.
 	accepted := append([]int{}, job.Delivered...)
 	job.Stop = append([]int{}, job.Stop...)
-	var last *Worker
+	var last, holder *Worker // holder has copies of the cache
+	job.Key = fmt.Sprintf("%s-%d", r.name, id)
 	var lostAt time.Time
 	lost := 0
 	waitUntil := time.Now().Add(r.opt.Patience)
 
 	for attempt := 1; ; attempt++ {
-		w := r.pick(last)
+		w := r.pick(last, holder)
 		for w == nil {
 			if time.Now().After(waitUntil) {
 				return errNobody
@@ -116,12 +137,16 @@ func (r *Router) Run(ctx context.Context, id int64, job Job, emit func(token int
 				return errGone
 			case <-time.After(50 * time.Millisecond):
 			}
-			w = r.pick(last)
+			w = r.pick(last, holder)
 		}
 		if attempt > 1 {
 			log.Printf("request %d: attempt %d on %s, accepted through token %d", id, attempt, w.URL, len(accepted))
 		}
 
+		holder, job.Backup = nil, ""
+		if b := r.idlest(w); r.opt.Copies && b != nil && b != w {
+			holder, job.Backup = b, b.URL
+		}
 		job.Delivered = accepted
 		err := r.attempt(ctx, w, job, func(token int, done bool) error {
 			if !lostAt.IsZero() {

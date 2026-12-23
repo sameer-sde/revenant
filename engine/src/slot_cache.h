@@ -65,6 +65,13 @@ class SlotCache {
     return {read_row(*keys_, row), read_row(*values_, row)};
   }
 
+  // Positions from..to of a row, not computed yet: [1, heads, to - from, head_size].
+  std::pair<array, array> range(int row, int from, int to) const {
+    const mlx::core::Shape a = {row, 0, from, 0};
+    const mlx::core::Shape b = {row + 1, keys_->shape(1), to, keys_->shape(3)};
+    return {mlx::core::slice(*keys_, a, b), mlx::core::slice(*values_, a, b)};
+  }
+
   // The position of each row's next token, for the rotary embedding: [rows].
   array offsets() const {
     return array(lengths_.data(), {rows()}, mlx::core::int32);

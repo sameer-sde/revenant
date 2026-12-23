@@ -19,7 +19,8 @@ it, word for word. Try it with [`python router/demo.py`](router/README.md).*
 
 | | |
 |---|---|
-| **Worker processes really killed or frozen, BF16** | **60** answers moved to another worker, **0** changed |
+| **Worker processes really killed or frozen, BF16** | **91** answers moved to another worker, **0** changed |
+| **The pause, for answers of up to 400 tokens** | 7.7 s by replaying everything, **1.3 s** with cache copies on a standby (medians) |
 | **Alone, one-pass recovery, BF16** | Changed **47 of 76** answers |
 | **Alone, one-by-one replay or restored cache, BF16** | Changed **0 of 114**, with identical logits |
 | **Exact cache copy, moved to a different batch, BF16** | Changed **42 of 60** answers |
@@ -27,7 +28,7 @@ it, word for word. Try it with [`python router/demo.py`](router/README.md).*
 | **What in the batch matters, BF16** | Padding that is not a multiple of 16, and crossing from 5 to 6 requests |
 | **With slots, inside a size group, BF16** | Changed **0 of 160** answers, at no measurable cost in speed |
 | **The same in the C++ engine, 6 to 15 rows** | Changed **0 of 240** answers |
-| **Tests** | 182, on a tiny random model, no download needed |
+| **Tests** | 199, on a tiny random model, no download needed |
 
 ---
 
@@ -275,15 +276,27 @@ without a crash. BF16, up to 120 tokens, 10 rounds of each kind, same model and 
 | `kill -9` | 60 | 30 | **0** | 0 |
 | freezing for 7 seconds, then waking up | 60 | 30 | **0** | 0 |
 
-**The cost is a pause.** Once a worker was given up on, new tokens came after 2.3 seconds
-(median). A killed worker is noticed at once, but a frozen one only after 5 seconds
-without progress, so the longest pause anyone saw was 8.1 seconds. The pause grows with
-the answer, because the new worker replays every delivered token.
+**The cost is a pause.** In this test every delivered token was replayed, so the pause grew
+with the answer. A killed worker is noticed at once, but a frozen one only after 5 seconds
+without progress.
+
+**Copies shorten it.** Every 32 tokens, a worker now sends the new part of its cache to a
+standby, which then replays only the last few tokens. Answers of up to 400 tokens, 3
+rounds of each kind:
+
+| | Lost their worker | Changed | New tokens after (median) | Longest pause after `kill -9` |
+|---|---|---|---|---|
+| Replay everything | 16 | **0** | 7.7 s | 11.4 s |
+| Copies every 32 tokens | 15 | **0** | **1.3 s** | **1.4 s** |
+
+**What copies cost:** normal answers were about 2% slower (median of 6 pairs, from 2%
+faster to 15% slower). The spread is mostly heat. This Mac has no fan, and runs without
+copies went from 65 to 90 ms per token as it warmed up, so the test alternates.
 
 **Limits**
 
 - Both workers share one Mac and one GPU. No network between machines was tested.
-- With 0 of 60, the true rate could still be up to about 6% (95% range), and the 60
+- With 0 of 91, the true rate could still be up to about 4% (95% range), and the 91
   come from only 20 different prompts.
 - A crash of the router still loses the answers it was handling.
 

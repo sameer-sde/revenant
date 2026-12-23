@@ -62,6 +62,30 @@ stops listening to the old attempt before it starts the next, so late tokens hav
 to reach the user. It also closes the connection, which tells the old worker to stop,
 but that only saves work: nothing depends on the message arriving.
 
+## Copies of the cache
+
+A new worker can always rebuild the cache: it reads the prompt again in one pass and
+replays the delivered tokens one at a time. That is exact, but slow for a long answer.
+
+So every 32 tokens, a worker sends the new part of the cache to a standby, chosen by the
+router. If the worker is lost, the standby continues and replays only what came after the
+last copy, about 16 tokens on average.
+
+- **Only new entries are sent.** Old ones never change. With Qwen2.5-1.5B at BF16 that is
+  about 29 KB per token, or 0.9 MB per copy, whether the answer has 100 tokens or 3000.
+- **The prompt is not sent.** Reading it again gives exactly the same cache.
+- **The tokens are the truth, and a copy is only a shortcut.** It is used if its checksum
+  is right, it follows the ones before it without a gap, and its tokens are the ones the
+  user got. Anything else is replayed. A bad copy makes recovery slower, never wrong.
+- **A copy can be ahead of the user,** when the worker died with tokens still on their
+  way. The extra entries are cut off.
+- **The engine never waits for a copy to be sent.** Making one does take a moment.
+
+Attempt numbers are not needed here. Recovery is exact, so a copy from an old attempt with
+the right tokens holds the same bits as one from the new attempt.
+
+`--copies=false` turns this off.
+
 ## Other rules
 
 - New requests go to the worker with the fewest.
@@ -73,5 +97,8 @@ but that only saves work: nothing depends on the message arriving.
 ## Not done yet
 
 - If the **router** crashes, the answers it was handling are lost.
-- Moving means replaying the delivered tokens one by one, so the pause grows with the
-  answer. Copies of the KV cache would shorten it.
+- If a standby is lost, no new one is chosen until the answer moves. That answer would
+  be replayed from its last usable copy.
+- A worker keeps at most 1 GB of copies for others.
+- A worker connects to whatever standby address it is given, so only the router should be
+  able to reach the workers. They listen on 127.0.0.1 by default.

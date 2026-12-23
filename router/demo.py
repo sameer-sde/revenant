@@ -19,7 +19,8 @@ BLUE, GREEN, RED, DIM, END = ("\033[96m", "\033[92m", "\033[1;91m", "\033[2m", "
 
 def stream(url, job):
     """Yield the tokens of one answer as they arrive."""
-    request = urllib.request.Request(url + "/generate", json.dumps(job).encode())
+    request = urllib.request.Request(url + "/generate", json.dumps(job).encode(),
+                                     {"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=300) as r:
         for line in map(json.loads, r):
             if "error" in line:

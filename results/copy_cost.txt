@@ -1,0 +1,21 @@
+warm-up: 64.7 ms per token, not counted
+run  1/12  none      65.0 ms per token
+run  2/12  copies    68.7 ms per token
+run  3/12  copies    66.1 ms per token
+run  4/12  none      66.1 ms per token
+run  5/12  none      68.0 ms per token
+run  6/12  copies    78.4 ms per token
+run  7/12  copies    88.1 ms per token
+run  8/12  none      90.2 ms per token
+run  9/12  none      81.2 ms per token
+run 10/12  copies    84.5 ms per token
+run 11/12  copies    85.3 ms per token
+run 12/12  none      85.9 ms per token
+
+6 users, 2 workers, bfloat16, 300 tokens each
+
+no copies                 74.6 ms per token  (65.0 to 90.2)
+copies every 32 tokens    81.5 ms per token  (66.1 to 88.1)
+
+With copies, answers were +2.1% slower (median of 6 pairs, -2.3% to +15.2%).
+Answers were the same in every run.

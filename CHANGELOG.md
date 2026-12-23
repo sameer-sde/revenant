@@ -3,6 +3,13 @@
 Each release marks a finished phase of the [roadmap](docs/ROADMAP.md). Day-by-day
 details are in the [devlog](docs/DEVLOG.md).
 
+## Unreleased
+
+- Cache copies on a standby worker, every 32 tokens, new entries only. For answers of up
+  to 400 tokens, the median pause fell from 7.7 to 1.3 seconds, with 0 answers changed.
+  Normal answers were about 2% slower.
+- Clients can send prompts longer than 8 KB.
+
 ## v0.2.0 (An answer survives `kill -9`)
 
 - **Engine** in C++ on MLX: Qwen2 with a slot KV cache, batches of 6 to 15 rows, a

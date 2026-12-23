@@ -33,6 +33,19 @@ class Model {
 
   int vocabulary() const { return weight("model.embed_tokens.weight").shape(0); }
 
+  // The shape of n tokens of cache as one block: [n, 2 * layers, heads, head size],
+  // keys then values of every layer. Tokens come first, so a block can be cut or
+  // joined between tokens as plain bytes.
+  mlx::core::Shape block_shape(int n) const {
+    return {n, 2 * config_.layers, config_.kv_heads, config_.hidden / config_.heads};
+  }
+  size_t block_bytes(int n) const {
+    size_t size = dtype_.size();
+    for (const int d : block_shape(n)) size *= d;
+    return size;
+  }
+  mlx::core::Dtype dtype() const { return dtype_; }
+
   std::vector<KVCache> new_cache() const { return std::vector<KVCache>(config_.layers); }
   std::vector<SlotCache> new_slots(int rows) const {
     return {static_cast<size_t>(config_.layers),
