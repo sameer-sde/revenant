@@ -86,6 +86,9 @@ could go on forever, and pausing others would freeze answers that users are read
   fit. Counting the final size means an answer never runs out of memory halfway.
 - **A chat that would not fit alone is refused at once.** It would block the line forever.
 - **The cost:** short chats behind it wait too, while some memory is unused.
+- **Answers that a crash cut off go to the front.** Their users watch an answer that
+  stopped. The long chat still gets in: one crash cuts off at most the answers of one
+  worker. Only workers that keep crashing could hold it back.
 
 **Found while building it:**
 

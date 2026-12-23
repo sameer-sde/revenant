@@ -78,7 +78,8 @@ in one process.
   meanwhile. At most one prompt is read per step.
 - A batch has 6 to 15 rows. A finished request leaves a spare row, cleared after
   every step. The batch goes back to 6 rows when nobody is left.
-- When all 15 rows are taken, requests wait, first come, first served.
+- When all 15 rows are taken, requests wait, first come, first served. Answers that a
+  crash cut off on another worker go before those that have not started.
 - If the first in line has waited 200 steps (about 10 seconds with 15 rows), the
   newest running request is paused to let it in. The paused request keeps its full
   cache and gets the next free row, ahead of everyone.
@@ -95,7 +96,7 @@ does not cover the weights, or copies kept for other workers (at most 1 GB).
   With Qwen2.5-1.5B, 15 rows of 4,096 tokens take 1.8 GB.
 - The first in line gets in once everyone's full answer fits: prompt plus `max_tokens`,
   with at least 6 rows, plus what reading its prompt takes, up to 0.9 GB for 4,000 tokens.
-- Until then nobody overtakes it. The others finish, nobody new gets in, and room appears.
+- Until then nobody new overtakes it. The others finish, nobody new gets in, and room appears.
 - When it gets in, finished rows and unused length are squeezed out of the batch.
 - Nobody is paused for memory. A request that would not fit even alone is refused at once.
 

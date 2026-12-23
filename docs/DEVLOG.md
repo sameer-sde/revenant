@@ -155,6 +155,10 @@ One entry per working day: what changed, what was learned, what's next.
 **Measured** on the M4 with Qwen2.5-1.5B at BF16
 - 120 answers, 89 of them cut off, 0 changed. 59 of the 89 lost their router.
 - Longest pause for a lost router: 2.4 s (median), of which 1 s is the router being down.
+- With a memory limit of 1.2 GB, 1.08 were used. A chat of 2,056 tokens waited 10 seconds
+  behind 14 others, and 0 of 20 answers changed.
+- Computing only the last scores of a prompt: identical bits for 8 of 8 prompts, up to
+  2,927 tokens.
 
 - A memory limit in the engine. A chat that does not fit yet waits first in line, and
   nobody overtakes it. See [DESIGN.md](DESIGN.md).
@@ -168,5 +172,5 @@ One entry per working day: what changed, what was learned, what's next.
   real peak showed it. Growing the batch needed the old and the new cache at once.
 
 **Next**
-- The memory limit with a real model on the M4, then speed compared with other engines.
+- Speed compared with other engines.
 - Later: the near-tie warning, which matters less now that changes can be prevented.

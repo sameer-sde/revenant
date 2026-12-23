@@ -263,6 +263,11 @@ it next to other requests. BF16, 20 prompts, up to 200 tokens, same model and ma
 
 Both engines run in one process, so this is still a simulated crash.
 
+**When memory is short,** a long chat waits first in line until everyone's full answer
+fits. With a limit of 1.2 GB, a chat of 2,056 tokens waited 10 seconds behind 14 short
+ones, 1.08 GB were really used, and 0 of 20 answers changed. How it works is in the
+[engine's README](engine/README.md#when-memory-is-short).
+
 ---
 
 ## The cluster: `kill -9` with real processes

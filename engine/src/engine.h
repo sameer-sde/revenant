@@ -54,7 +54,8 @@ struct Output {
 //    group of MLX 0.33 on M3 and later chips. Leaving it changes answers.
 //  - A finished request leaves a spare row behind. Spare rows are cleared after
 //    every step, so they never grow.
-//  - When all rows are taken, requests wait, first come, first served.
+//  - When all rows are taken, requests wait, first come, first served. Answers that a
+//    crash cut off go before those that have not started: someone is reading them.
 //  - If the first in line has waited `pause_after` steps, the newest running
 //    request is paused to let it in. See find_victim for who is safe.
 //  - A paused request keeps its full cache and gets the next free row, ahead of

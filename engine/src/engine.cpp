@@ -44,7 +44,12 @@ void Engine::resume(Saved saved) {
   if (!why.empty()) {
     throw std::invalid_argument(why);
   }
-  waiting_.push_back({std::move(saved), arrivals_++, steps_});
+  // An answer that was cut off waits behind the others that were, but before new ones.
+  auto at = waiting_.end();
+  if (!saved.delivered.empty()) {
+    at = std::find_if(waiting_.begin(), waiting_.end(), [](const Waiting& w) { return w.saved.delivered.empty(); });
+  }
+  waiting_.insert(at, {std::move(saved), arrivals_++, steps_});
 }
 
 std::optional<int> Engine::paused() const {

@@ -320,6 +320,46 @@ static void nobody_overtakes_a_long_request(const Model& model) {
   check(with >= 7, "it should not wait until everyone has finished");
 }
 
+static void cut_off_answers_go_first(const Model& model) {
+  // Two answers that another engine had started.
+  std::map<int, std::vector<int>> want, got;
+  std::vector<Saved> cut_off;
+  for (const int id : {30, 31}) {
+    Engine other(model);
+    other.submit(request(id, 40));
+    for (int i = 0; i < 10; i++) {
+      for (const auto& o : other.step()) want[id].push_back(o.token);
+    }
+    auto saved = other.save(id);
+    saved.cache.clear();
+    got[id] = saved.delivered;
+    cut_off.push_back(saved);
+    const auto rest = run(other).at(id);  // a copy: the map is gone after this line
+    want[id].insert(want[id].end(), rest.begin(), rest.end());
+  }
+  // Room for the long one and 7 others, and it is already waiting.
+  Engine engine(model, 6, 15, 200, bytes(model, 8, 1024, 600));
+  for (int id = 0; id < 14; id++) engine.submit(request(id, 40 + 5 * id));
+  while (engine.running() < 14) engine.step();
+  Request big = request(50, 300);
+  big.prompt.resize(600, 9);
+  engine.submit(big);
+  engine.submit(request(60, 5));
+  engine.step();
+  check(engine.waiting() == 2, "the long one should have to wait");
+  for (auto& saved : cut_off) engine.resume(std::move(saved));
+  std::vector<int> order;
+  std::set<int> seen;
+  while (!engine.idle()) {
+    for (const auto& o : engine.step()) {
+      if (o.id >= 30 && seen.insert(o.id).second) order.push_back(o.id);
+      if (want.count(o.id)) got[o.id].push_back(o.token);
+    }
+  }
+  check(order == std::vector<int>({30, 31, 50, 60}), "first the cut off answers, then the long one, then the last");
+  check(got == want, "the cut off answers should stay exact");
+}
+
 static void too_long_is_refused(const Model& model) {
   Request big = request(1, 100);
   big.prompt.resize(900, 9);
@@ -361,6 +401,7 @@ int main(int argc, char** argv) {
       {"memory stays under the limit", memory_stays_under_the_limit},
       {"growing needs little extra", growing_needs_little_extra},
       {"nobody overtakes a long request", nobody_overtakes_a_long_request},
+      {"cut off answers go first", cut_off_answers_go_first},
       {"too long is refused", too_long_is_refused},
       {"cancelling leaves the others alone", cancelling_leaves_the_others_alone},
       {"a paused request can be saved", a_paused_request_can_be_saved},
