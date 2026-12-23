@@ -342,3 +342,29 @@ func TestWorkIsShared(t *testing.T) {
 		<-finished
 	}
 }
+
+// Choosing a worker and counting the request must be one step. Otherwise two users
+// who arrive together can both be sent to the worker that looked idle.
+func TestPickingAtTheSameTime(t *testing.T) {
+	for round := 0; round < 200; round++ {
+		r := &Router{workers: []*Worker{{up: true}, {up: true}}}
+		var ready, done sync.WaitGroup
+		begin := make(chan struct{})
+		for i := 0; i < 16; i++ {
+			ready.Add(1)
+			done.Add(1)
+			go func() {
+				defer done.Done()
+				ready.Done()
+				<-begin
+				r.pick(nil, nil)
+			}()
+		}
+		ready.Wait()
+		close(begin)
+		done.Wait()
+		if a, b := r.workers[0].active, r.workers[1].active; a != 8 || b != 8 {
+			t.Fatalf("round %d: %d and %d requests, want 8 and 8", round, a, b)
+		}
+	}
+}

@@ -11,6 +11,7 @@ details are in the [devlog](docs/DEVLOG.md).
   to 400 tokens, the median pause fell from 7.7 to 1.3 seconds, with 0 answers changed.
   Normal answers were about 2% slower.
 - Clients can send prompts longer than 8 KB.
+- Fixed: requests that arrived at the same moment could all be sent to the same worker.
 
 ## v0.2.0 (An answer survives `kill -9`)
 

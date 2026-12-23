@@ -49,7 +49,8 @@ type Router struct {
 	client  *http.Client
 	opt     Options
 	lastID  atomic.Int64
-	name    string // makes keys differ between routers, and after a restart
+	name    string     // makes keys differ between routers, and after a restart
+	picking sync.Mutex // choosing a worker and counting the attempt is one step
 }
 
 func NewRouter(urls []string, opt Options) *Router {
@@ -104,9 +105,12 @@ func (r *Router) idlest(not *Worker) *Worker {
 	return best
 }
 
-// pick chooses the worker for an attempt, and counts it. The one that holds copies
+// pick chooses the worker for an attempt, and counts it, in one step: two requests
+// that arrive together must not both see the same worker as idle. The one that holds copies
 // of the request's cache comes first, if it is up.
 func (r *Router) pick(not, holder *Worker) *Worker {
+	r.picking.Lock()
+	defer r.picking.Unlock()
 	best := holder
 	if best == nil || !best.isUp() {
 		best = r.idlest(not)
