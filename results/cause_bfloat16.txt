@@ -1,0 +1,41 @@
+prompt 1/20 done, about 23.8 min left
+prompt 2/20 done, about 25.4 min left
+prompt 3/20 done, about 27.1 min left
+prompt 4/20 done, about 25.5 min left
+prompt 5/20 done, about 24.5 min left
+prompt 6/20 done, about 22.7 min left
+prompt 7/20 done, about 21.1 min left
+prompt 8/20 done, about 19.5 min left
+prompt 9/20 done, about 17.7 min left
+prompt 10/20 done, about 16.4 min left
+prompt 11/20 done, about 14.5 min left
+prompt 12/20 done, about 13.1 min left
+prompt 13/20 done, about 11.6 min left
+prompt 14/20 done, about 10.2 min left
+prompt 15/20 done, about 8.5 min left
+prompt 16/20 done, about 6.8 min left
+prompt 17/20 done, about 5.0 min left
+prompt 18/20 done, about 3.3 min left
+prompt 19/20 done, about 1.7 min left
+prompt 20/20 done, about 0.0 min left
+
+Qwen/Qwen2.5-1.5B-Instruct  bfloat16  left a batch of 4 after 40 tokens
+
+test          changed   95% range  scores moved  biggest first diff
+same             0/20      0%-16%          0/20                   0
+words            0/20      0%-16%          0/20                   0
+slot             0/20      0%-16%          0/20                   0
+lengths          0/20      0%-16%          0/20                   0
+size-2           0/20      0%-16%          0/20                   0
+size-3           0/20      0%-16%          0/20                   0
+size-5           0/20      0%-16%          0/20                   0
+size-6          13/20     43%-82%         20/20              0.3125
+size-8          13/20     43%-82%         20/20              0.3125
+longer-1        15/20     53%-89%          9/20              0.2812
+longer-2        14/20     48%-85%         11/20              0.2812
+longer-4        17/20     64%-95%         10/20              0.2656
+longer-8        16/20     58%-92%          8/20                0.25
+longer-16        0/20      0%-16%          0/20                   0
+longer-64        0/20      0%-16%          0/20                   0
+
+Saved cause_bfloat16.csv

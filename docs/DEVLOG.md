@@ -43,7 +43,18 @@ One entry per working day: what changed, what was learned, what's next.
 - The guess beforehand was that batch size would matter. A batch of the same
   size with different neighbours changed answers too, so size is not the whole story.
 
+**Then: what about the batch matters**
+- Built `experiments/cause_experiment.py`, which changes one thing at a time.
+- Neighbours' words, position, shorter neighbours' lengths, and 2, 3 or 5
+  requests: 0 of 20 changed each, with identical scores.
+- 6 or 8 requests: 13 of 20 each. Padding of 1, 2, 4 or 8: 14 to 17 of 20.
+  Padding of 16 or 64: 0 of 20.
+- The first quick run had only +1, +16 and +64. The +16 result was a surprise and
+  led to the +2, +4 and +8 rows.
+- Read the MLX source: up to 5 BF16 rows are multiplied in one pass, and
+  attention uses 32 lanes. Both fit the measurements.
+
 **Next**
-- Find what about the batch changes the answer: size, padding or neighbours.
+- Try a layout with no padding in front of a request, so nothing can shift it.
 - Test the near-tie warning from the recovering worker's side.
 - Read Dynamo issue #19213 and PR #19831 in full.

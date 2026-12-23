@@ -6,8 +6,8 @@
 An LLM serving cluster, built from scratch, that keeps answering when its
 workers die, and a study of whether the recovered answer is **the same answer**.
 
-> **Status: phase 0.** Two experiments have been run on a real model: one request
-> at a time, and requests sharing a batch. The cluster is not built yet.
+> **Status: phase 0.** Three experiments have been run on a real model, and the
+> cause of the changes has been narrowed to two things. The cluster is not built yet.
 
 ## Results at a glance
 
@@ -17,6 +17,7 @@ workers die, and a study of whether the recovered answer is **the same answer**.
 | **Alone, one-by-one replay or restored cache, BF16** | Changed **0 of 114**, with identical logits |
 | **Exact cache copy, moved to a different batch, BF16** | Changed **42 of 60** answers |
 | **All of the above at FP32** | Changed **0 of 315** |
+| **What in the batch matters, BF16** | Padding that is not a multiple of 16, and crossing from 5 to 6 requests |
 | **Tests** | 92, on a tiny random model, no download needed |
 
 ---
@@ -146,6 +147,45 @@ word where the top two scores were close:
 
 The gap was measured in the uninterrupted answer. A recovering worker cannot see
 that, so whether this works as a warning is still to be tested.
+
+---
+
+## Phase 0 results: what about the batch matters
+
+Our request leaves a batch of 4 with an exact copy of its cache and joins a batch
+that differs in one way. BF16, 20 prompts, same model, machine and versions.
+
+| What is different | Answers changed |
+|---|---|
+| nothing (control) | 0/20 |
+| the neighbours' words | 0/20 |
+| our position in the batch | 0/20 |
+| the lengths of shorter neighbours | 0/20 |
+| 2, 3 or 5 requests instead of 4 | 0/20 each |
+| 6 requests | **13/20** |
+| 8 requests | **13/20** |
+| 1 more padding token | **15/20** |
+| 2 more | **14/20** |
+| 4 more | **17/20** |
+| 8 more | **16/20** |
+| 16 or 64 more | 0/20 each |
+
+So the other requests' words do not matter. Only the **shape** of the batch does,
+and only in two ways. In every row with 0 changes, the first scores after the
+move were identical too.
+
+Both numbers fit the MLX 0.33.0 source:
+
+- **5 and 6 requests.** On M3 and later chips, MLX multiplies up to 5 BF16 rows
+  in one pass and 6 to 15 rows in several, with the additions grouped
+  differently (`gemv_wide_config` in `mlx/backend/metal/matmul.cpp`).
+- **16 padding tokens.** Attention deals tokens out to 32 lanes and adds the lanes
+  up at the end (`kernels/sdpa_vector.h`). Padding moves every token to another
+  lane. A shift of 16 swaps the two halves, which would leave a pairwise sum
+  unchanged. How the hardware adds the lanes is not documented, so this part is
+  an explanation that fits, not a proof.
+
+These numbers belong to this MLX version and chip. Other hardware will differ.
 
 ---
 
