@@ -1,0 +1,39 @@
+prompt 1/20 done, about 48.3 min left
+prompt 2/20 done, about 52.1 min left
+prompt 3/20 done, about 54.0 min left
+prompt 4/20 done, about 52.1 min left
+prompt 5/20 done, about 49.7 min left
+prompt 6/20 done, about 44.7 min left
+prompt 7/20 done, about 40.3 min left
+prompt 8/20 done, about 36.6 min left
+prompt 9/20 done, about 32.8 min left
+prompt 10/20 done, about 29.3 min left
+prompt 11/20 done, about 26.0 min left
+prompt 12/20 done, about 22.8 min left
+prompt 13/20 done, about 19.9 min left
+prompt 14/20 done, about 16.9 min left
+prompt 15/20 done, about 14.0 min left
+prompt 16/20 done, about 11.2 min left
+prompt 17/20 done, about 8.2 min left
+prompt 18/20 done, about 5.5 min left
+prompt 19/20 done, about 2.7 min left
+prompt 20/20 done, about 0.0 min left
+
+C++ engine, crash after 40 tokens, first engine 6 rows
+
+after the crash                 expected    changed     scores moved
+restore, 6 rows, all busy       same        0/20        0/20
+restore, 7 rows, all busy       same        0/20        0/20
+restore, 8 rows, all busy       same        0/20        0/20
+restore, 9 rows, all busy       same        0/20        0/20
+restore, 10 rows, all busy      same        0/20        0/20
+restore, 11 rows, all busy      same        0/20        0/20
+restore, 12 rows, all busy      same        0/20        0/20
+restore, 13 rows, all busy      same        0/20        0/20
+restore, 14 rows, all busy      same        0/20        0/20
+restore, 15 rows, all busy      same        0/20        0/20
+restore, 6 rows, 5 spare        same        0/20        0/20
+replay, 8 rows, all busy        same        0/20        0/20
+restore, 4 rows (wrong group)   changes     15/20       20/20
+
+Every row expected to stay the same did.
