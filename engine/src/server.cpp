@@ -1,6 +1,10 @@
 // HTTP server for the engine.
 //
 //   revenant_server --model DIR [--port 8080] [--host 127.0.0.1] [--dtype bfloat16]
+//                   [--memory-gb 2]
+//
+// --memory-gb limits the caches and the reading of prompts, not the weights (3 GB for
+// Qwen2.5-1.5B) or the copies kept for other workers (at most 1 GB). 0 is no limit.
 //
 // POST /generate   {"prompt": [ids], "max_tokens": 200, "stop": [ids], "delivered": [ids]}
 //   Streams one JSON object per line: {"token": 123}, and {"token": 5, "done": true}
@@ -15,7 +19,8 @@
 // GET /copy?key=   {"tokens": 96}: how far this worker's copies of a request reach.
 // POST /copy, POST /copy/drop   Copies from other workers. See copies.h.
 // GET /health      {"running": 3, "waiting": 0, "rows": 6, "step": 812,
-//                   "restored": 96, "copy_bytes": 0}
+//                   "restored": 96, "copy_bytes": 0, "cache_bytes": 88080384,
+//                   "memory": 0, "peak_memory": 0}   the last two count everything in MLX
 //
 // "backup" makes this server connect to any address it is given, so only the router
 // should be able to reach it.
@@ -51,6 +56,8 @@ using namespace revenant;
 // change answers, so no request may get that long.
 constexpr int kMaxLength = 4095;
 constexpr int kMaxWaiting = 100;
+constexpr double kMemoryGB = 2;
+constexpr size_t kMostUnused = 512 << 20;  // freed memory that MLX may keep for itself
 constexpr int kMaxConnections = 160;
 constexpr int kWriteTimeoutSeconds = 10;
 constexpr size_t kMostBody = 16 << 20;  // copies are the big ones, up to 15 MB at FP32
@@ -96,14 +103,15 @@ struct Incoming {
 class EngineThread {
  public:
   // MLX streams belong to a thread, so the model is loaded on the engine's own.
-  EngineThread(const std::string& model_dir, mx::Dtype dtype) {
-    std::promise<std::pair<int, size_t>> loaded;
+  EngineThread(const std::string& model_dir, mx::Dtype dtype, size_t memory_limit) : limit_(memory_limit) {
+    std::promise<std::pair<int, MemoryRule>> loaded;
     auto about = loaded.get_future();
     thread_ = std::thread([this, model_dir, dtype, loaded = std::move(loaded)]() mutable {
       std::unique_ptr<Model> model;
       try {
+        mx::set_cache_limit(kMostUnused);
         model = std::make_unique<Model>(model_dir, dtype);
-        loaded.set_value({model->vocabulary(), model->block_bytes(1)});
+        loaded.set_value({model->vocabulary(), model->memory_rule(limit_, Engine::kMinRows)});
       } catch (...) {
         loaded.set_exception(std::current_exception());
         return;
@@ -117,7 +125,7 @@ class EngineThread {
       }
     });
     try {
-      std::tie(vocabulary_, bytes_per_token_) = about.get();
+      std::tie(vocabulary_, rule_) = about.get();
     } catch (...) {
       thread_.join();
       throw;
@@ -134,7 +142,8 @@ class EngineThread {
   }
 
   int vocabulary() const { return vocabulary_; }
-  size_t bytes_per_token() const { return bytes_per_token_; }
+  size_t bytes_per_token() const { return rule_.bytes_per_token; }
+  const MemoryRule& rule() const { return rule_; }
 
   // Returns the request's id, or nothing if too many are waiting.
   std::optional<int> submit(Incoming request) {
@@ -159,6 +168,7 @@ class EngineThread {
 
   std::atomic<int> running = 0, waiting = 0, rows = 0;
   std::atomic<long> steps = 0, restored = 0;
+  std::atomic<size_t> cache_bytes = 0, memory = 0, peak_memory = 0;
 
  private:
   struct Open {
@@ -168,7 +178,7 @@ class EngineThread {
   };
 
   void run(const Model& model) {
-    Engine engine(model);
+    Engine engine(model, Engine::kMinRows, Engine::kMaxRows, Engine::kPauseAfter, limit_);
     std::unordered_map<int, Open> open;
     std::unordered_map<std::string, std::unique_ptr<CopySender>> senders;
     auto close = [&](int id, bool finished) {
@@ -196,7 +206,7 @@ class EngineThread {
           backup = sender.get();
         }
         if (!n.restored.empty()) {
-          const int tokens = n.restored.size() / bytes_per_token_;
+          const int tokens = n.restored.size() / bytes_per_token();
           const mx::array raw(reinterpret_cast<const uint8_t*>(n.restored.data()),
                               {static_cast<int>(n.restored.size())}, mx::uint8);
           n.saved.block = mx::reshape(mx::view(raw, model.dtype()), model.block_shape(tokens));
@@ -224,6 +234,9 @@ class EngineThread {
       running = engine.running();
       waiting = engine.waiting() + (engine.paused() ? 1 : 0);
       rows = engine.rows();
+      cache_bytes = engine.cache_bytes();
+      memory = mx::get_active_memory();
+      peak_memory = mx::get_peak_memory();
       steps++;
     }
   }
@@ -235,7 +248,8 @@ class EngineThread {
   std::vector<int> cancelled_;
   bool stopping_ = false;
   int next_id_ = 0, vocabulary_ = 0;
-  size_t bytes_per_token_ = 0;
+  const size_t limit_;
+  MemoryRule rule_{};
 };
 
 static Incoming read_request(const std::string& body, int vocabulary) {
@@ -280,6 +294,7 @@ static void send_error(httplib::Response& response, int status, const std::strin
 static int run(int argc, char** argv) {
   std::string model_dir, host = "127.0.0.1", dtype = "bfloat16";
   int port = 8080;
+  double memory_gb = kMemoryGB;
   for (int i = 1; i < argc; i += 2) {
     const std::string flag = argv[i];
     if (i + 1 >= argc) throw std::invalid_argument("missing value for " + flag);
@@ -288,12 +303,15 @@ static int run(int argc, char** argv) {
     else if (flag == "--host") host = value;
     else if (flag == "--port") port = std::stoi(value);
     else if (flag == "--dtype") dtype = value;
+    else if (flag == "--memory-gb") memory_gb = std::stod(value);
     else throw std::invalid_argument("unknown option " + flag);
   }
   if (model_dir.empty()) throw std::invalid_argument("--model is required");
   if (dtype != "bfloat16" && dtype != "float32") throw std::invalid_argument("--dtype must be bfloat16 or float32");
 
-  EngineThread engine(model_dir, dtype == "float32" ? mx::float32 : mx::bfloat16);
+  if (!(memory_gb >= 0 && memory_gb < 1e6)) throw std::invalid_argument("--memory-gb must be 0 or more");
+
+  EngineThread engine(model_dir, dtype == "float32" ? mx::float32 : mx::bfloat16, memory_gb * 1e9);
 
   CopyStore copies(engine.bytes_per_token());
 
@@ -312,7 +330,8 @@ static int run(int argc, char** argv) {
   server.Get("/health", [&](const httplib::Request&, httplib::Response& response) {
     response.set_content(json{{"running", engine.running.load()}, {"waiting", engine.waiting.load()},
                               {"rows", engine.rows.load()}, {"step", engine.steps.load()}, {"restored", engine.restored.load()},
-                              {"copy_bytes", copies.bytes()}}.dump() + "\n", "application/json");
+                              {"copy_bytes", copies.bytes()}, {"cache_bytes", engine.cache_bytes.load()},
+                              {"memory", engine.memory.load()}, {"peak_memory", engine.peak_memory.load()}}.dump() + "\n", "application/json");
   });
 
   server.Post("/generate", [&](const httplib::Request& request, httplib::Response& response) {
@@ -322,6 +341,10 @@ static int run(int argc, char** argv) {
     } catch (const std::exception& e) {
       return send_error(response, 400, e.what());
     }
+    // Now, or it would stay first in line forever.
+    const auto& asked = incoming.saved.request;
+    const auto why = engine.rule().too_long(asked.prompt.size(), asked.max_tokens);
+    if (!why.empty()) return send_error(response, 400, why);
     if (!incoming.key.empty()) incoming.restored = copies.take(incoming.key, incoming.saved.delivered);
     const std::string key = incoming.key;
     auto mailbox = incoming.mailbox = std::make_shared<Mailbox>();

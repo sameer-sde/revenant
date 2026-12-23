@@ -5,6 +5,8 @@ details are in the [devlog](docs/DEVLOG.md).
 
 ## Unreleased
 
+- The engine has a memory limit (`--memory-gb`, 2 by default). A long request waits, first
+  in line, until it fits. One that can never fit is refused at once.
 - A crash of the router no longer loses answers: the client asks again with the tokens it
   has, and any router continues. On an M4, 59 answers lost their router and 0 changed.
 - Cache copies on a standby worker, every 32 tokens, new entries only. For answers of up

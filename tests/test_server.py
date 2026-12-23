@@ -9,13 +9,17 @@ sys.path.insert(0, str(Path(__file__).parent))
 from test_engine import PROMPT, engine, make_model, pytestmark, run_engine  # noqa: F401
 
 
+def start(engine, folder, *flags):
+    p = subprocess.Popen([str(engine.parent / "revenant_server"), "--model", str(folder), "--port", "0",
+                          "--dtype", "float32", *flags], stdout=subprocess.PIPE, text=True)
+    return p, p.stdout.readline().split()[-1]
+
+
 @pytest.fixture(scope="module")
 def server(engine, tmp_path_factory):
     folder = tmp_path_factory.mktemp("model")
     make_model(folder, False)
-    p = subprocess.Popen([str(engine.parent / "revenant_server"), "--model", str(folder), "--port", "0",
-                          "--dtype", "float32"], stdout=subprocess.PIPE, text=True)
-    url = p.stdout.readline().split()[-1]
+    p, url = start(engine, folder)
     yield url
     alive = p.poll() is None
     p.kill()
@@ -137,6 +141,24 @@ def test_bad_requests(server, body, message):
     with pytest.raises(urllib.error.HTTPError) as e:
         post(server, **body)
     assert e.value.code == 400 and message in json.load(e.value)["error"]
+
+
+def test_memory_limit(engine, server, tmp_path):
+    make_model(tmp_path, False)
+    p, url = start(engine, tmp_path, "--memory-gb", "0.012")
+    try:
+        big = dict(prompt=[7] * 900, max_tokens=100)
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post(url, prompt=[7] * 3000, max_tokens=100)
+        assert e.value.code == 400 and json.load(e.value)["error"].startswith("too long: 3000 prompt tokens")
+        jobs = [dict(prompt=PROMPT, max_tokens=100 + 20 * i) for i in range(10)] + [big]
+        with ThreadPoolExecutor(20) as pool:
+            got = list(pool.map(lambda job: ask(url, **job), jobs))
+        assert got == [ask(server, **job) for job in jobs]
+        wait_for(url, running=0, waiting=0)
+        assert health(url)["cache_bytes"] < 1e6, "memory should be free again"
+    finally:
+        p.kill()
 
 
 def test_the_port_is_not_shared(engine, server, tmp_path):

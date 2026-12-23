@@ -156,6 +156,17 @@ One entry per working day: what changed, what was learned, what's next.
 - 120 answers, 89 of them cut off, 0 changed. 59 of the 89 lost their router.
 - Longest pause for a lost router: 2.4 s (median), of which 1 s is the router being down.
 
+- A memory limit in the engine. A chat that does not fit yet waits first in line, and
+  nobody overtakes it. See [DESIGN.md](DESIGN.md).
+
+**Found**
+- The router chose a worker and counted the request in two steps, so requests that arrived
+  together could all go to the same worker. The tests on GitHub caught it.
+- Reading a prompt of 4,000 tokens took more memory than its cache, mostly for scores that
+  nobody used. They are no longer computed.
+- The first memory limit was wrong: 1.39 GB used with a limit of 1.2. Only measuring the
+  real peak showed it. Growing the batch needed the old and the new cache at once.
+
 **Next**
-- Engine: a memory limit, and speed compared with other engines.
+- The memory limit with a real model on the M4, then speed compared with other engines.
 - Later: the near-tie warning, which matters less now that changes can be prevented.

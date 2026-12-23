@@ -6,6 +6,7 @@
 
 #include <mlx/mlx.h>
 
+#include "memory.h"
 #include "model.h"
 #include "slot_cache.h"
 
@@ -58,12 +59,19 @@ struct Output {
 //    request is paused to let it in. See find_victim for who is safe.
 //  - A paused request keeps its full cache and gets the next free row, ahead of
 //    everyone. Only one request is paused at a time, so that memory is bounded.
+//  - With a memory limit, the first in line also waits until it fits, and nobody
+//    overtakes it. Nobody new gets in then, so the others finish and make room.
+//    Nobody is paused for memory. See memory.h for what is counted.
 //
 // Waiting is counted in steps, not seconds, so a run can be repeated exactly.
 class Engine {
  public:
-  explicit Engine(const Model& model, int min_rows = 6, int max_rows = 15, int pause_after = 200);
+  static constexpr int kMinRows = 6, kMaxRows = 15, kPauseAfter = 200;
 
+  explicit Engine(const Model& model, int min_rows = kMinRows, int max_rows = kMaxRows, int pause_after = kPauseAfter,
+                  size_t memory_limit = 0);
+
+  // Both throw if the request could never fit in the memory limit.
   void submit(Request request);
   void resume(Saved saved);
   Saved save(int id) const;  // the request keeps running here
@@ -83,6 +91,8 @@ class Engine {
   int running() const;
   int waiting() const { return static_cast<int>(waiting_.size()); }
   std::optional<int> paused() const;  // id of the paused request
+  // What the caches of the batch take now.
+  size_t cache_bytes() const { return size_t(rows()) * cache_.at(0).capacity() * rule_.bytes_per_token; }
   bool idle() const { return running() == 0 && waiting_.empty() && !paused_; }
 
  private:
@@ -103,16 +113,24 @@ class Engine {
   };
 
   void start(int rows);
-  int find_row();
+  void shrink_if_empty();
+  size_t extra_bytes(const Waiting& next, int leaving) const;
+  int final_length(const Waiting& next, int leaving) const;
+  bool fits(const Waiting& next, int leaving = -1) const;
+  int find_row(const Waiting& next);
+  void compact(int rows);
+  void grow(int rows, int length);
   void free_row(int i);
   int find_victim() const;
   Saved save_row(int i) const;
   void let_someone_in(std::vector<Output>& out);
+  mlx::core::array read_prompt(const std::vector<int>& prompt, std::vector<KVCache>& cache) const;
   void admit(Waiting next, int at, std::vector<Output>& out);
   Output deliver(Row& row, int token, mlx::core::array scores) const;
 
   const Model& model_;
   const int min_rows_, max_rows_, pause_after_;
+  const MemoryRule rule_;
   long steps_ = 0, arrivals_ = 0;
   std::vector<std::optional<Row>> rows_;
   std::vector<SlotCache> cache_;  // one per layer

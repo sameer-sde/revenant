@@ -7,12 +7,13 @@
 #include <mlx/mlx.h>
 
 #include "kv_cache.h"
+#include "memory.h"
 #include "slot_cache.h"
 
 namespace revenant {
 
 struct Config {
-  int layers, hidden, heads, kv_heads;
+  int layers, hidden, heads, kv_heads, intermediate;
   float norm_eps, rope_base;
   bool tied_embeddings;
 
@@ -25,7 +26,12 @@ class Model {
  public:
   Model(const std::string& model_dir, mlx::core::Dtype dtype);
 
-  // One request, any number of tokens. tokens: [1, n]. Returns logits [1, n, vocabulary].
+  // One request, any number of tokens. tokens: [1, n]. Returns logits [1, m, vocabulary]
+  // for the last m positions, which is all of them up to 128.
+  //
+  // Only the last one is needed, but one row alone uses another kernel, which rounds
+  // differently. MLX computes this product in blocks of 64 rows, so keeping the last
+  // block and the one before it gives the same bits as computing everything.
   mlx::core::array forward(const mlx::core::array& tokens, std::vector<KVCache>& cache) const;
 
   // Many requests, one token each. tokens: [rows, 1]. Returns logits [rows, 1, vocabulary].
@@ -46,13 +52,24 @@ class Model {
   }
   mlx::core::Dtype dtype() const { return dtype_; }
 
+  MemoryRule memory_rule(size_t limit, int min_rows) const {
+    return {limit, block_bytes(1), vocabulary() * size_t(dtype_.size()), kReadingWork * config_.intermediate * dtype_.size(),
+            config_.layers, min_rows};
+  }
+
   std::vector<KVCache> new_cache() const { return std::vector<KVCache>(config_.layers); }
   std::vector<SlotCache> new_slots(int rows) const {
     return {static_cast<size_t>(config_.layers),
             SlotCache(rows, config_.kv_heads, config_.hidden / config_.heads, dtype_)};
   }
 
+  static constexpr int kScoreBlock = 64;
+
  private:
+  // Working memory for each prompt token, in widths of the MLP. Measured on an M4 with
+  // Qwen2.5-1.5B: 6 to 9.
+  static constexpr size_t kReadingWork = 10;
+
   // What a new token may look at: "", "causal" or "array" with a mask.
   struct Mask {
     std::string mode;

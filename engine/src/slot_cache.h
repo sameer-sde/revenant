@@ -6,6 +6,8 @@
 
 #include <mlx/mlx.h>
 
+#include "memory.h"
+
 namespace revenant {
 
 // KV cache of one layer for MANY requests.
@@ -32,6 +34,7 @@ class SlotCache {
 
   int rows() const { return static_cast<int>(lengths_.size()); }
   int length(int row) const { return lengths_.at(row); }
+  int capacity() const { return keys_->shape(2); }  // tokens that fit in a row
 
   // Add empty rows at the end.
   void add_rows(int n) {
@@ -43,6 +46,38 @@ class SlotCache {
     values_ = mx::concatenate({*values_, space}, 0);
     lengths_.resize(lengths_.size() + n, 0);
   }
+
+  // Keep only these rows, in this order, followed by empty ones, and no more length
+  // than they need now. Gives memory back once the result is computed.
+  void compact(const std::vector<int>& keep, int rows) {
+    namespace mx = mlx::core;
+    std::vector<int> lengths;
+    for (const int row : keep) lengths.push_back(lengths_.at(row));
+    lengths.resize(rows, 0);
+    const int longest = *std::max_element(lengths.begin(), lengths.end());
+    const mx::Shape shape = {rows, keys_->shape(1), MemoryRule::round_up(longest), keys_->shape(3)};
+    for (auto* store : {&keys_, &values_}) {
+      auto fresh = mx::zeros(shape, (*store)->dtype());
+      for (size_t i = 0; i < keep.size(); i++) {
+        const int n = lengths[i], to = i;
+        const mx::Shape a = {keep[i], 0, 0, 0}, b = {keep[i] + 1, shape[1], n, shape[3]};
+        const mx::Shape c = {to, 0, 0, 0}, d = {to + 1, shape[1], n, shape[3]};
+        fresh = mx::slice_update(fresh, mx::slice(**store, a, b), c, d);
+      }
+      *store = fresh;
+    }
+    lengths_ = std::move(lengths);
+  }
+
+  // Make the block at least this big. Returns whether it had to grow.
+  bool reserve(int rows, int length) {
+    const bool grows = rows > this->rows() || length > capacity();
+    if (rows > this->rows()) add_rows(rows - this->rows());
+    make_space(length);
+    return grows;
+  }
+
+  int longest() const { return *std::max_element(lengths_.begin(), lengths_.end()); }
 
   // Put a request into a row, from position 0. Whatever was there is replaced.
   // keys and values: [1, heads, n, head_size].
@@ -114,9 +149,7 @@ class SlotCache {
   }
 
  private:
-  static constexpr int kGrow = 256;
-
-  int longest() const { return *std::max_element(lengths_.begin(), lengths_.end()); }
+  static constexpr int kGrow = MemoryRule::kGrow;
 
   // Make sure `needed` positions fit. All rows share one block, so all grow.
   void make_space(int needed) {

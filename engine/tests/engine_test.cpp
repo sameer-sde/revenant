@@ -4,6 +4,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <random>
 #include <stdexcept>
 #include <string>
 
@@ -230,6 +231,113 @@ static void continue_from_copies(const Model& model) {
   check(false, "a block that holds the last delivered token should be refused");
 }
 
+// Short requests, with a long one now and then.
+static Request mixed(int id) {
+  auto r = request(id, 10 + 7 * (id % 9));
+  if (id % 8 == 5) r.prompt.resize(300 + 40 * (id % 5), 7);
+  return r;
+}
+
+// A batch of this size, plus the reading of a prompt.
+static size_t bytes(const Model& model, int rows, int length, int prompt) {
+  const auto rule = model.memory_rule(0, 6);
+  return rule.cache(rows, length) + rule.reading(prompt);
+}
+
+static void memory_stays_under_the_limit(const Model& model) {
+  std::map<int, std::vector<int>> want;
+  for (int id = 0; id < 60; id++) {
+    Engine alone(model);
+    alone.submit(mixed(id));
+    want[id] = run(alone).at(id);
+  }
+  const size_t limit = bytes(model, 8, 512, 460);
+  for (const bool pausing : {false, true}) {
+    const int max_rows = pausing ? 7 : 15;
+    Engine engine(model, 6, max_rows, pausing ? 3 : 200, limit);
+    std::map<int, std::vector<int>> got;
+    std::mt19937 random(1);
+    int next = 0, most = 0, pauses = 0;
+    bool waited = false, shrank = false;
+    while (next < 60 || !engine.idle()) {
+      for (int n = random() % 3; n > 0 && next < 60; n--) engine.submit(mixed(next++));
+      const int rows = engine.rows();
+      for (const auto& o : engine.step()) got[o.id].push_back(o.token);
+      check(engine.cache_bytes() <= limit, "the cache should stay under the limit");
+      waited = waited || (engine.waiting() && engine.running() < max_rows);
+      shrank = shrank || (engine.running() && engine.rows() < rows);
+      most = std::max(most, engine.running());
+      pauses += engine.paused().has_value();
+    }
+    check(got == want, "waiting for memory should not change a token");
+    check(waited, "this load should make requests wait for memory");
+    check(pausing ? pauses > 0 : shrank && most > 8, "this load should cause pauses, or make the batch shrink");
+  }
+}
+
+// A bigger batch is a new block of memory. Old and new must not both exist in full, or
+// the peak would be twice the cache.
+static void growing_needs_little_extra(const Model& model) {
+  Engine engine(model);
+  Request big = request(1, 200);
+  big.prompt.resize(2000, 9);
+  engine.submit(big);
+  for (int id = 2; id < 7; id++) engine.submit(request(id, 200));
+  while (engine.running() < 6) engine.step();
+  auto extra = [&](auto action) {
+    const size_t before = mx::get_active_memory(), cache = engine.cache_bytes();
+    mx::reset_peak_memory();
+    action();
+    check(engine.cache_bytes() > cache, "the cache should have grown");
+    return (mx::get_peak_memory() - before - (engine.cache_bytes() - cache)) / double(cache);
+  };
+  const double row = extra([&] { engine.submit(request(7, 5)); engine.step(); });
+  const double longer = extra([&] { while (engine.cache_bytes() == size_t(7) * 2048 * model.block_bytes(1)) engine.step(); });
+  check(row < 0.7 && longer < 0.7, "growing took " + std::to_string(row) + " and " + std::to_string(longer) +
+                                       " of the cache on top");
+}
+
+static void nobody_overtakes_a_long_request(const Model& model) {
+  // Room for the long one and 7 others.
+  Engine engine(model, 6, 15, 5, bytes(model, 8, 1024, 600));
+  for (int id = 0; id < 14; id++) engine.submit(request(id, 40 + 5 * id));
+  while (engine.running() < 14) engine.step();
+  Request big = request(50, 300);
+  big.prompt.resize(600, 9);
+  engine.submit(big);
+  for (int id = 60; id < 70; id++) engine.submit(request(id, 5));
+  std::vector<int> order;
+  std::set<int> seen;
+  int with = 0;
+  while (!engine.idle()) {
+    for (const auto& o : engine.step()) {
+      if (o.id >= 50 && seen.insert(o.id).second) order.push_back(o.id);
+      if (o.id == 50 && !with) with = engine.running();
+    }
+    check(!engine.paused(), "nobody should be paused to make room in memory");
+  }
+  check(order.size() == 11 && order[0] == 50, "short requests that came later should not get in first");
+  check(with >= 7, "it should not wait until everyone has finished");
+}
+
+static void too_long_is_refused(const Model& model) {
+  Request big = request(1, 100);
+  big.prompt.resize(900, 9);
+  const size_t enough = bytes(model, 6, 1000, 900);
+  Engine fits(model, 6, 15, 200, enough);
+  fits.submit(big);
+  check(run(fits).at(1).size() == 100, "a request that needs exactly the limit should run");
+  check(fits.cache_bytes() < enough / 3, "an empty engine should give its memory back");
+  Engine engine(model, 6, 15, 200, enough - 1);
+  bool refused = false;
+  try {
+    engine.submit(big);
+  } catch (const std::invalid_argument& e) {
+    refused = std::string(e.what()).find("too long") == 0;
+  }
+  check(refused && engine.idle(), "a request that never fits should be refused at once");
+}
+
 static void restore_from_a_copy(const Model& model) { recovery(model, true); }
 static void replay_without_a_copy(const Model& model) { recovery(model, false); }
 
@@ -250,6 +358,10 @@ int main(int argc, char** argv) {
       {"continue from copies", continue_from_copies},
       {"pausing is fair and exact", pausing_is_fair_and_exact},
       {"nobody is paused early", nobody_is_paused_early},
+      {"memory stays under the limit", memory_stays_under_the_limit},
+      {"growing needs little extra", growing_needs_little_extra},
+      {"nobody overtakes a long request", nobody_overtakes_a_long_request},
+      {"too long is refused", too_long_is_refused},
       {"cancelling leaves the others alone", cancelling_leaves_the_others_alone},
       {"a paused request can be saved", a_paused_request_can_be_saved},
   };

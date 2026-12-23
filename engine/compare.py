@@ -32,6 +32,12 @@ def run_engine(binary, model_dir, ids, n, eos, dtype):
         return [int(t) for t in r.stdout.split()], np.array(mx.load(str(out))["logits"]), r.stderr.strip()
 
 
+def long_text(notes):
+    """A long prompt. Its scores are computed in a shortcut that must not change a bit."""
+    return "Summarize these notes.\n" + "".join(f"Note {i}: the {'river lamp train garden'.split()[i * i % 4]} was "
+                                               f"seen on day {i * 37 % 365}.\n" for i in range(notes))
+
+
 def main():
     from huggingface_hub import hf_hub_download
     from mlx.utils import tree_map
@@ -59,7 +65,7 @@ def main():
     eos = set(tok.eos_token_ids)
 
     same_tokens = same_bits = 0
-    prompts = PROMPTS[:3] if args.quick else PROMPTS
+    prompts = (PROMPTS[:3] if args.quick else PROMPTS) + [long_text(n) for n in (10, 25, 60, 120, 180)]
     for i, text in enumerate(prompts):
         x = tok.apply_chat_template([{"role": "user", "content": text}],
                                     add_generation_prompt=True, tokenize=True)
@@ -73,7 +79,7 @@ def main():
         same_tokens += tokens
         same_bits += bits
         print(f"prompt {i + 1:>2}: tokens {'same' if tokens else 'DIFFERENT'}, "
-              f"scores {'identical' if bits else f'differ by up to {diff:.4g}'}, {len(got)} tokens, {speed}", flush=True)
+              f"scores {'identical' if bits else f'differ by up to {diff:.4g}'}, {len(ids)} + {len(got)} tokens, {speed}", flush=True)
         if i == 0:
             print("  engine:", tok.decode(got)[:200].replace("\n", " "))
     print(f"\n{args.dtype}: same tokens {same_tokens}/{len(prompts)}, identical scores {same_bits}/{len(prompts)}")

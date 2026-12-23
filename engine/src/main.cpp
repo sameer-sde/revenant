@@ -57,7 +57,7 @@ static int run(int argc, char** argv) {
   auto step = [&](const std::vector<int>& ids) {
     const int n = ids.size();
     const auto all = model.forward(mx::array(ids.data(), {1, n}, mx::int32), cache);
-    const auto last = mx::astype(mx::reshape(mx::slice(all, {0, n - 1, 0}, {1, n, all.shape(2)}), {-1}), mx::float32);
+    const auto last = mx::astype(mx::reshape(mx::slice(all, {0, all.shape(1) - 1, 0}, {1, all.shape(1), all.shape(2)}), {-1}), mx::float32);
     std::vector<mx::array> work = {last};
     for (const auto& layer : cache) {
       layer.collect(work);

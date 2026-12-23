@@ -86,7 +86,25 @@ in one process.
   row through a pause. Only one request is paused at a time, so paused caches cannot
   pile up in memory.
 
-This handles a shortage of rows, not of memory. The engine has no memory limit yet.
+## When memory is short
+
+The server's `--memory-gb` (default 2) limits the caches and the reading of prompts. It
+does not cover the weights, or copies kept for other workers (at most 1 GB).
+
+- Every row is as long as the longest request, so one long chat makes all rows long.
+  With Qwen2.5-1.5B, 15 rows of 4,096 tokens take 1.8 GB.
+- The first in line gets in once everyone's full answer fits: prompt plus `max_tokens`,
+  with at least 6 rows, plus what reading its prompt takes, up to 0.9 GB for 4,000 tokens.
+- Until then nobody overtakes it. The others finish, nobody new gets in, and room appears.
+- When it gets in, finished rows and unused length are squeezed out of the batch.
+- Nobody is paused for memory. A request that would not fit even alone is refused at once.
+
+```bash
+python engine/memory_test.py
+```
+
+This checks on the real model that a long chat waits its turn, that no answer changes, and
+that the memory really used stays under the limit.
 
 ## Files
 
@@ -97,9 +115,11 @@ This handles a shortage of rows, not of memory. The engine has no memory limit y
 | `src/engine.h`, `src/engine.cpp` | The scheduler, and saving and resuming requests |
 | `src/model.h`, `src/model.cpp` | Qwen2: loading and the forward pass |
 | `src/main.cpp` | Command line for one request |
+| `src/memory.h` | How much memory requests need |
 | `src/server.cpp` | HTTP server |
 | `src/copies.h` | Cache copies between workers |
 | `chat.py` | Chat in the terminal |
 | `compare.py` | Compares tokens and scores with mlx-lm |
 | `crash_test.py`, `tests/crash_test.cpp` | Exact answers after a simulated crash |
+| `memory_test.py` | A long chat under a memory limit |
 | `tests/` | Tests of the slot cache and the scheduler |

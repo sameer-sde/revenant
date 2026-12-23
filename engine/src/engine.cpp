@@ -7,8 +7,12 @@ namespace mx = mlx::core;
 
 namespace revenant {
 
-Engine::Engine(const Model& model, int min_rows, int max_rows, int pause_after)
-    : model_(model), min_rows_(min_rows), max_rows_(max_rows), pause_after_(pause_after) {
+Engine::Engine(const Model& model, int min_rows, int max_rows, int pause_after, size_t memory_limit)
+    : model_(model),
+      min_rows_(min_rows),
+      max_rows_(max_rows),
+      pause_after_(pause_after),
+      rule_(model.memory_rule(memory_limit, min_rows)) {
   if (min_rows < 1 || max_rows < min_rows || pause_after < 1) {
     throw std::invalid_argument("need 1 <= min_rows <= max_rows and 1 <= pause_after");
   }
@@ -35,6 +39,10 @@ void Engine::resume(Saved saved) {
   // The last delivered token was never fed back, so no cache can hold it.
   if (saved.block && saved.block->shape(0) >= static_cast<int>(saved.delivered.size())) {
     throw std::invalid_argument("the block holds more tokens than were delivered");
+  }
+  const auto why = rule_.too_long(saved.request.prompt.size(), saved.request.max_tokens);
+  if (!why.empty()) {
+    throw std::invalid_argument(why);
   }
   waiting_.push_back({std::move(saved), arrivals_++, steps_});
 }
@@ -78,23 +86,99 @@ Saved Engine::save(int id) const {
   throw std::out_of_range("no request with this id");
 }
 
-// A free row, adding one if allowed. -1 if there is none.
-int Engine::find_row() {
-  if (running() == 0 && rows() > min_rows_) {
-    start(min_rows_);  // nobody is here, so going back to the small size is free
+// Nobody is here, so going back to the small size is free.
+void Engine::shrink_if_empty() {
+  if (running() == 0 && (rows() > min_rows_ || cache_[0].capacity() > MemoryRule::kGrow)) {
+    start(min_rows_);
+  }
+}
+
+// The longest any row will ever be, once `next` is in and row `leaving` is out.
+int Engine::final_length(const Waiting& next, int leaving) const {
+  int longest = next.saved.request.prompt.size() + next.saved.request.max_tokens;
+  for (int i = 0; i < rows(); i++) {
+    if (rows_[i] && i != leaving) {
+      longest = std::max<int>(longest, rows_[i]->request.prompt.size() + rows_[i]->request.max_tokens);
+    }
+  }
+  return longest;
+}
+
+// Memory outside the batch: the prompt that has to be read, and paused requests.
+size_t Engine::extra_bytes(const Waiting& next, int leaving) const {
+  auto held = [&](const Request& r, size_t delivered) { return (r.prompt.size() + delivered) * rule_.bytes_per_token; };
+  size_t bytes = next.saved.cache.empty() ? rule_.reading(next.saved.request.prompt.size()) : 0;
+  if (paused_) {
+    bytes += held(paused_->saved.request, paused_->saved.delivered.size());
+  }
+  if (leaving >= 0) {
+    bytes += held(rows_[leaving]->request, rows_[leaving]->delivered.size());
+  }
+  return bytes;
+}
+
+// Is there memory for everyone's full answer, if `next` gets in now? `leaving` is a
+// row that would be paused for it.
+bool Engine::fits(const Waiting& next, int leaving) const {
+  const int count = running() + (leaving < 0 ? 1 : 0);
+  return rule_.limit == 0 ||
+      rule_.cache(count, final_length(next, leaving)) + extra_bytes(next, leaving) <= rule_.limit;
+}
+
+// Squeeze out the spare rows and the unused length. Moving to another row does not
+// change an answer, because every request starts at position 0 of its row.
+void Engine::compact(int rows) {
+  std::vector<int> keep;
+  std::vector<std::optional<Row>> kept;
+  for (int i = 0; i < this->rows(); i++) {
+    if (rows_[i]) {
+      keep.push_back(i);
+      kept.push_back(std::move(rows_[i]));
+    }
+  }
+  kept.resize(rows);
+  rows_ = std::move(kept);
+  for (auto& layer : cache_) {
+    layer.compact(keep, rows);
+    std::vector<mx::array> work;
+    layer.collect(work);
+    mx::eval(work);  // one layer at a time, as in grow
+  }
+}
+
+// Make the batch at least this big. One layer at a time, because the old and the new
+// block of a layer exist together until it is copied.
+void Engine::grow(int rows, int length) {
+  for (auto& layer : cache_) {
+    if (layer.reserve(rows, length)) {
+      std::vector<mx::array> work;
+      layer.collect(work);
+      mx::eval(work);
+    }
+  }
+}
+
+// A free row for `next`, or -1 if it has to wait for a row or for memory.
+int Engine::find_row(const Waiting& next) {
+  if (running() == max_rows_ || !fits(next)) {
+    return -1;
+  }
+  shrink_if_empty();
+  const bool full = running() == rows();
+  if (rule_.limit) {
+    // It fits if the batch is as small as it can be. Is that needed?
+    const int longest = std::max(cache_[0].capacity(), final_length(next, -1));
+    if (rule_.cache(rows() + full, longest) + extra_bytes(next, -1) > rule_.limit) {
+      compact(std::max(min_rows_, running() + 1));
+    }
   }
   for (int i = 0; i < rows(); i++) {
     if (!rows_[i]) {
       return i;
     }
   }
-  if (rows() == max_rows_) {
-    return -1;
-  }
   rows_.emplace_back();
-  for (auto& layer : cache_) {
-    layer.add_rows(1);
-  }
+  grow(rows(), 0);
   return rows() - 1;
 }
 
@@ -146,14 +230,16 @@ void Engine::let_someone_in(std::vector<Output>& out) {
   if (!paused_ && waiting_.empty()) {
     return;
   }
-  int at = find_row();
+  int at = find_row(paused_ ? *paused_ : waiting_.front());
   if (at >= 0) {
     Waiting next = std::move(paused_ ? *paused_ : waiting_.front());
     paused_ ? paused_.reset() : waiting_.pop_front();
     admit(std::move(next), at, out);
     return;
   }
-  if (paused_ || steps_ - waiting_.front().since < pause_after_ || (at = find_victim()) < 0) {
+  // Pausing helps against a shortage of rows. For memory, everyone just waits.
+  if (paused_ || running() < max_rows_ || steps_ - waiting_.front().since < pause_after_ ||
+      (at = find_victim()) < 0 || !fits(waiting_.front(), at)) {
     return;
   }
   paused_ = Waiting{save_row(at), rows_[at]->arrival, steps_, false, rows_[at]->copied};
@@ -161,6 +247,7 @@ void Engine::let_someone_in(std::vector<Output>& out) {
   Waiting next = std::move(waiting_.front());
   waiting_.pop_front();
   next.can_be_paused = false;
+  at = find_row(next);  // it fits, but the batch may have to be made smaller first
   admit(std::move(next), at, out);
 }
 
@@ -172,11 +259,27 @@ Output Engine::deliver(Row& row, int token, mx::array scores) const {
   return {row.request.id, token, done, std::move(scores)};
 }
 
+// Returns the scores behind the first new token, and fills the cache. All of it is
+// computed here, so its working memory is free again before the batch grows.
+mx::array Engine::read_prompt(const std::vector<int>& prompt, std::vector<KVCache>& cache) const {
+  const int n = prompt.size();
+  const auto all = model_.forward(mx::array(prompt.data(), {1, n}, mx::int32), cache);
+  const int m = all.shape(1);
+  const auto scores = mx::astype(mx::reshape(mx::slice(all, {0, m - 1, 0}, {1, m, all.shape(2)}), {-1}), mx::float32);
+  std::vector<mx::array> work = {scores};
+  for (const auto& layer : cache) {
+    layer.collect(work);
+  }
+  mx::eval(work);
+  return scores;
+}
+
 void Engine::admit(Waiting next, int at, std::vector<Output>& out) {
   Saved& saved = next.saved;
   Row row{std::move(saved.request), std::move(saved.delivered), 0, next.arrival, next.can_be_paused, next.copied};
 
   if (!saved.cache.empty()) {
+    grow(rows(), saved.cache[0].first.shape(2));
     for (size_t i = 0; i < cache_.size(); i++) {
       cache_[i].place(at, saved.cache[i].first, saved.cache[i].second);
     }
@@ -185,9 +288,9 @@ void Engine::admit(Waiting next, int at, std::vector<Output>& out) {
     // Read the prompt alone, in one pass.
     auto cache = model_.new_cache();
     const int n = row.request.prompt.size();
-    const auto all = model_.forward(mx::array(row.request.prompt.data(), {1, n}, mx::int32), cache);
-    const auto scores = mx::astype(mx::reshape(mx::slice(all, {0, n - 1, 0}, {1, n, all.shape(2)}), {-1}), mx::float32);
-    std::vector<mx::array> work = {scores};
+    const auto scores = read_prompt(row.request.prompt, cache);
+    grow(rows(), n + (saved.block ? saved.block->shape(0) : 0));
+    std::vector<mx::array> work;
     for (size_t i = 0; i < cache_.size(); i++) {
       auto [k, v] = cache[i].contents();
       if (saved.block) {
@@ -220,6 +323,7 @@ std::vector<Output> Engine::step() {
   steps_++;
   let_someone_in(out);
   if (running() == 0) {
+    shrink_if_empty();
     return out;
   }
 
@@ -229,6 +333,7 @@ std::vector<Output> Engine::step() {
       tokens[i] = rows_[i]->delivered.at(rows_[i]->fed);
     }
   }
+  grow(rows(), cache_[0].longest() + 1);
   const auto logits = model_.forward(mx::array(tokens.data(), {rows(), 1}, mx::int32), cache_);
   const auto scores = mx::astype(mx::reshape(logits, {rows(), -1}), mx::float32);
   const auto best = mx::argmax(scores, 1, false);
@@ -252,6 +357,7 @@ std::vector<Output> Engine::step() {
     }
     free_row(i);
   }
+  shrink_if_empty();
   return out;
 }
 

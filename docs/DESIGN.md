@@ -72,6 +72,38 @@ takes about as long for 6 rows as for 1. Two groups read them twice.
 - More than 15 users: a second batch of at least 6, and a queue when memory is full.
 - Every size from 6 to 15 gave exact answers in the C++ engine (0 of 200 changed).
 
+## When memory is short
+
+**The problem:** all rows are as long as the longest request. With 14 short chats running,
+one chat of 4,000 tokens takes the cache from about 0.1 to 1.8 GB.
+
+**Decided:** the long chat waits, in a strict first come, first served line. Refusing it
+could go on forever, and pausing others would freeze answers that users are reading.
+
+- **It cannot wait forever.** Nobody new gets in while it is first in line, so the running
+  chats only finish. It waits at most as long as they need to reach their `max_tokens`.
+- **It does not need all of them to finish**, only enough for everyone's full answer to
+  fit. Counting the final size means an answer never runs out of memory halfway.
+- **A chat that would not fit alone is refused at once.** It would block the line forever.
+- **The cost:** short chats behind it wait too, while some memory is unused.
+
+**Found while building it:**
+
+- Alone still means 6 rows, because of the size group rule. The smallest batch for a
+  chat of 4,096 tokens is 0.7 GB, not 0.12.
+- Reading a prompt computed scores for the whole vocabulary at every position, 1.2 GB for
+  4,000 tokens, and used only the last. Computing one row alone would use another kernel
+  and round differently. MLX works in blocks of 64 rows here, so the engine now computes
+  the last 65 to 128 positions, starting at a block. `compare.py` checks that every bit
+  is the same as when everything is computed.
+- The first runs on the M4 used 1.39 and 1.35 GB with a limit of 1.2. The rule had left out
+  the room the model needs to work while it reads. And when the batch grew, all layers
+  were copied at once, so the old and the new cache existed together. A small test showed
+  111% extra. The engine now copies one layer at a time.
+- Finished chats gave nothing back while others were running. The batch is now rebuilt
+  without them when that is needed. Changing rows is safe, because every request starts
+  at position 0 of its own row.
+
 ## If the router itself crashes
 
 The router keeps nothing that has to survive. The client has the prompt and every token

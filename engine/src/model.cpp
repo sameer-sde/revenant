@@ -32,6 +32,7 @@ Config Config::read(const std::string& model_dir) {
       .hidden = j.at("hidden_size"),
       .heads = j.at("num_attention_heads"),
       .kv_heads = j.at("num_key_value_heads"),
+      .intermediate = j.at("intermediate_size"),
       .norm_eps = j.at("rms_norm_eps"),
       .rope_base = j.at("rope_theta"),
       .tied_embeddings = j.at("tie_word_embeddings"),
@@ -113,6 +114,10 @@ mx::array Model::run(const mx::array& tokens, std::vector<Cache>& cache, const M
     h = mx::add(h, mlp(norm(h, layer + ".post_attention_layernorm"), layer + ".mlp"));
   }
   h = norm(h, "model.norm");
+  if (const int n = h.shape(1); n > 2 * kScoreBlock) {
+    const int from = ((n - 1) / kScoreBlock - 1) * kScoreBlock;
+    h = mx::slice(h, {0, from, 0}, {h.shape(0), n, h.shape(2)});
+  }
   return config_.tied_embeddings ? mx::matmul(h, mx::transpose(embeddings)) : linear(h, "lm_head");
 }
 

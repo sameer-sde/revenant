@@ -1,0 +1,11 @@
+prompt  1: tokens same, scores identical, 36 + 200 tokens, 32.3578 ms per token
+  engine: A refrigerator works by using a refrigeration cycle to maintain a low temperature inside the refrigerator compartment. The basic principle of a refrigerator is to use a refrigerant, which is a substan
+prompt  2: tokens same, scores identical, 43 + 200 tokens, 32.4227 ms per token
+prompt  3: tokens same, scores identical, 43 + 200 tokens, 32.1019 ms per token
+prompt  4: tokens same, scores identical, 181 + 64 tokens, 33.6612 ms per token
+prompt  5: tokens same, scores identical, 414 + 103 tokens, 35.2586 ms per token
+prompt  6: tokens same, scores identical, 965 + 200 tokens, 35.4225 ms per token
+prompt  7: tokens same, scores identical, 1926 + 200 tokens, 33.5964 ms per token
+prompt  8: tokens same, scores identical, 2927 + 200 tokens, 33.9521 ms per token
+
+bfloat16: same tokens 8/8, identical scores 8/8

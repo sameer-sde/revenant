@@ -1,0 +1,13 @@
+14 short chats, then one of 2056 tokens, then 5 short ones. Limit 6 GB...
+14 short chats, then one of 2056 tokens, then 5 short ones. Limit 1.2 GB...
+
+limit       long chat waited   cache, most   peak beside model
+6 GB                   2.5 s       0.99 GB             1.09 GB
+1.2 GB                10.2 s       0.99 GB             1.08 GB
+
+Answers changed by the limit: 0 of 20
+Later chats that got in before the long one: 0 of 5
+A chat of 3900 tokens: refused, '{"error":"too long: 3900 prompt tokens and 50 new ones need 1.59 GB, and the limit is 1.20 GB"}'
+Memory really used stayed under the limit: yes
+
+The limit holds, and nobody could tell from the words.

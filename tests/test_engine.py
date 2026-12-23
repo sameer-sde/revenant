@@ -49,6 +49,17 @@ def test_same_as_mlx_lm(engine, tmp_path, tied, n):
     assert np.allclose(scores, np.stack(logits), atol=1e-4)
 
 
+@pytest.mark.parametrize("n", [127, 128, 129, 192, 193, 700])
+def test_long_prompts(engine, tmp_path, n):
+    """Only the last scores of a prompt are computed. They must be the right ones."""
+    model = make_model(tmp_path, True)
+    prompt = [(7 * i + i * i) % 200 for i in range(n)]
+    want, logits, _ = generate(model, prompt, 5, set())
+    got, scores, _ = run_engine(engine, tmp_path, prompt, 5, set(), "float32")
+    assert got == want
+    assert np.allclose(scores, np.stack(logits), atol=1e-4)
+
+
 def test_stops_at_a_stop_token(engine, tmp_path):
     model = make_model(tmp_path, True)
     full = generate(model, PROMPT, 40, set())[0]
