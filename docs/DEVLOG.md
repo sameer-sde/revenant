@@ -69,6 +69,11 @@ One entry per working day: what changed, what was learned, what's next.
 - So fixed shapes are not a new idea. Using them for crash recovery is the part
   not found.
 
+**Then: which size group**
+- Expected groups of 2 to 5 taking turns to cost about the same as one large batch.
+  Wrong: 1.88 times as long at 10 users, and no faster with one user.
+- Decision: batches always hold 6 to 15 rows, filled up with spare rows.
+
 **Next**
-- Release v0.1.0 and start the engine in C++.
+- Start the engine in C++.
 - Later: the near-tie warning, which matters less now that changes can be prevented.

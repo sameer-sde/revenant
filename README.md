@@ -20,7 +20,7 @@ workers die, and a study of whether the recovered answer is **the same answer**.
 | **All of the above at FP32** | Changed **0 of 315** |
 | **What in the batch matters, BF16** | Padding that is not a multiple of 16, and crossing from 5 to 6 requests |
 | **With slots, inside a size group, BF16** | Changed **0 of 160** answers, at no measurable cost in speed |
-| **Tests** | 118, on a tiny random model, no download needed |
+| **Tests** | 134, on a tiny random model, no download needed |
 
 ---
 
@@ -286,6 +286,7 @@ experiments/recovery_experiment.py   one request at a time
 experiments/batch_experiment.py      recovery into a batch with other requests
 experiments/cause_experiment.py      what about the batch changes the answer
 experiments/fix_experiment.py        a layout meant to keep answers the same in any batch
+experiments/group_speed.py           what keeping to small groups costs in speed
 results/                             raw phase 0 data and printed tables
 tests/                               tests on a tiny random model
 docs/DESIGN.md                       the question, the methods, the planned system

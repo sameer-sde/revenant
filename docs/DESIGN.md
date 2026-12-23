@@ -48,6 +48,30 @@ computed in the same shape as before:
 3. **No one-pass rebuild:** lost tokens are replayed one at a time, or restored
    from a copy. The prompt itself is always prefilled alone, in one pass.
 
+## Which size group: always 6 to 15
+
+A request can only recover into the size group it left, so the whole cluster
+should use one group. Two rules were timed (`experiments/group_speed.py`, BF16,
+milliseconds for every user to get one token, M4):
+
+| Users | Groups of 2 to 5, taking turns | One batch of 6 to 15 |
+|---|---|---|
+| 1 | 36.6 | 36.5 |
+| 5 | 38.1 | 36.8 |
+| 6 | 73.5 | 37.5 |
+| 10 | 75.5 | 40.2 |
+| 15 | 113.1 | 50.9 |
+
+The rule was fixed before the run: above 1.5 times the time at 10 users, small
+groups lose. They took 1.88 times as long, so **batches always hold 6 to 15 rows,
+and empty places get spare rows.** Spare rows cost almost no time, even with one user.
+
+A likely reason: each step has to read all 3 GB of weights from memory, and that
+takes about as long for 6 rows as for 1. Two groups read them twice.
+
+- More than 15 users: a second batch of at least 6, and a queue when memory is full.
+- Sizes 6, 8 and 12 were tested for exact answers. The others still have to be.
+
 ## Planned system (not built)
 
 ```mermaid

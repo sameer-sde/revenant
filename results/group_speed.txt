@@ -1,0 +1,18 @@
+repeat 1/5 done
+repeat 2/5 done
+repeat 3/5 done
+repeat 4/5 done
+repeat 5/5 done
+
+Qwen/Qwen2.5-1.5B-Instruct  bfloat16  median (lowest to highest repeat)
+
+users  small            ms per round  large           ms per round  small / large
+    1  2         36.6 (35.3 to 36.8)  6        36.5 (32.1 to 38.1)           1.00
+    2  2         35.7 (35.5 to 37.4)  6        37.0 (33.5 to 37.9)           0.97
+    5  5         38.1 (36.2 to 41.9)  6        36.8 (36.4 to 37.9)           1.04
+    6  3+3       73.5 (71.7 to 73.9)  6        37.5 (36.3 to 38.2)           1.96
+   10  5+5       75.5 (64.7 to 83.3)  10       40.2 (35.4 to 41.8)           1.88
+   15  5+5+5  113.1 (109.8 to 117.7)  15       50.9 (50.1 to 52.5)           2.22
+
+Below 1.00, small groups are faster. Each user gets one token per round.
+Saved group_speed_bfloat16.csv
