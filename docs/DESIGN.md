@@ -37,6 +37,17 @@ first `k - 1` of them. Token `k` was sent to the user but not yet fed back into
 the model. Every method must end in exactly that state plus token `k`. An
 off-by-one here would lose or repeat a token.
 
+## Rules for an exact answer (tested in phase 0)
+
+At BF16 an exact copy of the KV cache is not enough. The request must also be
+computed in the same shape as before:
+
+1. **Slots:** every request starts at position 0 of its own row. No padding in front.
+2. **Size groups:** a batch never leaves the group it started in. A spare row is
+   added when needed.
+3. **No one-pass rebuild:** lost tokens are replayed one at a time, or restored
+   from a copy. The prompt itself is always prefilled alone, in one pass.
+
 ## Planned system (not built)
 
 ```mermaid
@@ -60,8 +71,7 @@ flowchart LR
 
 ## Known limits
 
-- At BF16 an exact copy of the KV cache is not enough: joining a different batch
-  changes answers too. Only the batch's shape matters: padding that is not a
-  multiple of 16, and crossing from 5 to 6 requests. See the README.
+- The size groups (1, 2 to 5, 6 to 15) come from MLX 0.33.0 on M3 and later chips.
+  Another version or chip needs its own measurement.
 - Workers sharing one Mac share one GPU, so cluster throughput measured there
   will not represent separate machines.

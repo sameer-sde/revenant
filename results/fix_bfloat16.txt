@@ -1,0 +1,44 @@
+prompt 1/20 done, about 34.5 min left
+prompt 2/20 done, about 35.1 min left
+prompt 3/20 done, about 30.3 min left
+prompt 4/20 done, about 30.4 min left
+prompt 5/20 done, about 29.7 min left
+prompt 6/20 done, about 27.6 min left
+prompt 7/20 done, about 25.1 min left
+prompt 8/20 done, about 23.2 min left
+prompt 9/20 done, about 20.3 min left
+prompt 10/20 done, about 18.5 min left
+prompt 11/20 done, about 16.3 min left
+prompt 12/20 done, about 14.4 min left
+prompt 13/20 done, about 12.6 min left
+prompt 14/20 done, about 10.7 min left
+prompt 15/20 done, about 8.9 min left
+prompt 16/20 done, about 7.1 min left
+prompt 17/20 done, about 5.2 min left
+prompt 18/20 done, about 3.5 min left
+prompt 19/20 done, about 1.7 min left
+prompt 20/20 done, about 0.0 min left
+
+Qwen/Qwen2.5-1.5B-Instruct  bfloat16  slots, crash after 40 tokens
+The number before the colon is the size of the first batch
+
+test                      expected  changed   95% range  scores moved
+4: same batch                 same     0/20      0%-16%          0/20
+4: 4 others                   same     0/20      0%-16%          0/20
+4: 4 others, no crash         same     0/20      0%-16%          0/20
+4: 5 requests                 same     0/20      0%-16%          0/20
+4: alone + spare row          same     0/20      0%-16%          0/20
+4: replay, 4 others           same     0/20      0%-16%          0/20
+4: alone                   changes    19/20     76%-99%         20/20
+4: 8 requests              changes    17/20     64%-95%         20/20
+4: rebuild, 4 others       changes    16/20     58%-92%         20/20
+8: same batch                 same     0/20      0%-16%          0/20
+8: 8 others                   same     0/20      0%-16%          0/20
+8: 6 requests                 same     0/20      0%-16%          0/20
+8: 12 requests                same     0/20      0%-16%          0/20
+8: 4 requests              changes    15/20     53%-89%         20/20
+
+padded  38.5 ms per step, batch of 4
+slots   38.5 ms per step, batch of 4
+
+Saved fix_bfloat16.csv

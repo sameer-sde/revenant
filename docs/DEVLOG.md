@@ -54,7 +54,21 @@ One entry per working day: what changed, what was learned, what's next.
 - Read the MLX source: up to 5 BF16 rows are multiplied in one pass, and
   attention uses 32 lanes. Both fit the measurements.
 
+**Then: keeping the answer the same**
+- Built `experiments/fix_experiment.py`: slots (no padding in front of a request)
+  and size groups. The expected result of every row was written down first.
+- All 14 predictions held. 0 of 200 changed where no change was expected, controls
+  included, and the scores moved in 80 of 80 cases where a change was expected.
+- 38.5 ms per step with slots and with ordinary padding.
+
+**Read**
+- CoRun and BlockLock already use fixed shapes to get repeatable answers on NVIDIA
+  GPUs. Neither covers crashes. Vosti covers recomputing an evicted cache, on one GPU.
+- Dynamo's open PR #19831 gets exact continuation after migration, but only in the
+  engines' slower batch-invariant modes.
+- So fixed shapes are not a new idea. Using them for crash recovery is the part
+  not found.
+
 **Next**
-- Try a layout with no padding in front of a request, so nothing can shift it.
-- Test the near-tie warning from the recovering worker's side.
-- Read Dynamo issue #19213 and PR #19831 in full.
+- Release v0.1.0 and start the engine in C++.
+- Later: the near-tie warning, which matters less now that changes can be prevented.

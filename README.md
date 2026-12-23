@@ -6,8 +6,9 @@
 An LLM serving cluster, built from scratch, that keeps answering when its
 workers die, and a study of whether the recovered answer is **the same answer**.
 
-> **Status: phase 0.** Three experiments have been run on a real model, and the
-> cause of the changes has been narrowed to two things. The cluster is not built yet.
+> **Status: phase 0 done.** Recovery at BF16 can keep an answer exactly, if the
+> request keeps the same shape. Crashes are simulated so far: no process has been
+> killed yet. The engine and the cluster come next.
 
 ## Results at a glance
 
@@ -18,6 +19,7 @@ workers die, and a study of whether the recovered answer is **the same answer**.
 | **Exact cache copy, moved to a different batch, BF16** | Changed **42 of 60** answers |
 | **All of the above at FP32** | Changed **0 of 315** |
 | **What in the batch matters, BF16** | Padding that is not a multiple of 16, and crossing from 5 to 6 requests |
+| **With slots, inside a size group, BF16** | Changed **0 of 160** answers, at no measurable cost in speed |
 | **Tests** | 118, on a tiny random model, no download needed |
 
 ---
@@ -189,6 +191,55 @@ These numbers belong to this MLX version and chip. Other hardware will differ.
 
 ---
 
+## Phase 0 results: keeping the answer the same
+
+The experiment above suggests two rules:
+
+1. **Slots.** Every request starts at position 0 of its own row, and unused space
+   goes at the end, masked. Nothing can shift it.
+2. **Size groups.** A batch stays in the group it started in: 2 to 5 requests, or
+   6 to 15. A request that would be alone gets a spare row.
+
+The expected column was written into the script before it was first run. BF16,
+20 prompts, crash after 40 tokens.
+
+| First batch | After the crash | Expected | Changed |
+|---|---|---|---|
+| 4 | the same batch (control) | same | 0/20 |
+| 4 | exact copy, 4 different neighbours | same | 0/20 |
+| 4 | exact copy, 5 requests | same | 0/20 |
+| 4 | exact copy, alone with a spare row | same | 0/20 |
+| 4 | replayed one by one, 4 different neighbours | same | 0/20 |
+| 4 | no crash, different neighbours from the start | same | 0/20 |
+| 4 | exact copy, alone | changes | **19/20** |
+| 4 | exact copy, 8 requests | changes | **17/20** |
+| 4 | rebuilt in one pass, 4 different neighbours | changes | **16/20** |
+| 8 | the same batch (control) | same | 0/20 |
+| 8 | exact copy, 8 different neighbours | same | 0/20 |
+| 8 | exact copy, 6 requests | same | 0/20 |
+| 8 | exact copy, 12 requests | same | 0/20 |
+| 8 | exact copy, 4 requests | changes | **15/20** |
+
+In every row expected to stay the same, the scores after the move were identical
+too. In every row expected to change, they moved for all 20 prompts.
+
+**Speed:** 38.5 ms per step with slots and 38.5 ms with ordinary left padding, for
+a batch of 4.
+
+Fixing the shape of a batch to get repeatable answers is not a new idea: see
+CoRun and BlockLock in [related work](docs/RELATED_WORK.md). Applying it to crash
+recovery is what this project is about.
+
+**Limits**
+
+- One model, one machine, greedy decoding, answers of up to 200 tokens.
+- The crash is simulated inside one process.
+- Longer inputs may take other code paths. MLX switches attention kernels at
+  4096 cached tokens for this kind of model.
+- Keeping to a size group costs something when traffic crosses it. Not measured.
+
+---
+
 ## Quick start
 
 Needs Python 3.10+ and an Apple Silicon Mac. The first run downloads the model (about 3 GB).
@@ -219,8 +270,8 @@ that a deliberately corrupted cache is noticed.
 
 | Phase | Status |
 |---|---|
-| 0. Does recovery change answers? | 🔨 In progress |
-| 1. Engine: batching, paged KV, prefix cache | Planned |
+| 0. Does recovery change answers? | ✅ Done |
+| 1. Engine in C++: slots, batching, preemption | Next |
 | 2. Cluster: router, prefill and decode workers | Planned |
 | 3. Recovery: survive `kill -9` | Planned |
 | 4. Proof: simulated crashes under [Phantom](https://github.com/sameer-sde/phantom-kv) | Planned |
@@ -241,6 +292,7 @@ docs/DESIGN.md                       the question, the methods, the planned syst
 docs/RELATED_WORK.md                 what already exists
 docs/ROADMAP.md                      phases and when each is done
 docs/DEVLOG.md                       day-by-day progress
+CHANGELOG.md                         what each release contains
 ```
 
 ## Author
