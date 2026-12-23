@@ -70,7 +70,7 @@ A likely reason: each step has to read all 3 GB of weights from memory, and that
 takes about as long for 6 rows as for 1. Two groups read them twice.
 
 - More than 15 users: a second batch of at least 6, and a queue when memory is full.
-- Sizes 6, 8 and 12 were tested for exact answers. The others still have to be.
+- Every size from 6 to 15 gave exact answers in the C++ engine (0 of 200 changed).
 
 ## Planned system (not built)
 

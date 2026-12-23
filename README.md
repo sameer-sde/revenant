@@ -8,7 +8,8 @@ workers die, and a study of whether the recovered answer is **the same answer**.
 
 > **Status: phase 0 done.** Recovery at BF16 can keep an answer exactly, if the
 > request keeps the same shape. Crashes are simulated so far: no process has been
-> killed yet. The engine and the cluster come next.
+> killed yet. The C++ engine serves many requests at once and passes the same test.
+> The cluster is not built yet.
 
 ## Results at a glance
 
@@ -20,6 +21,7 @@ workers die, and a study of whether the recovered answer is **the same answer**.
 | **All of the above at FP32** | Changed **0 of 315** |
 | **What in the batch matters, BF16** | Padding that is not a multiple of 16, and crossing from 5 to 6 requests |
 | **With slots, inside a size group, BF16** | Changed **0 of 160** answers, at no measurable cost in speed |
+| **The same in the C++ engine, 6 to 15 rows** | Changed **0 of 240** answers |
 | **Tests** | 145, on a tiny random model, no download needed |
 
 ---
@@ -236,7 +238,24 @@ recovery is what this project is about.
 - The crash is simulated inside one process.
 - Longer inputs may take other code paths. MLX switches attention kernels at
   4096 cached tokens for this kind of model.
-- Keeping to a size group costs something when traffic crosses it. Not measured.
+- Keeping to a size group costs something when traffic crosses it. The engine
+  avoids that by always using 6 to 15 rows ([why](docs/DESIGN.md)).
+
+---
+
+## The C++ engine: exact at every batch size
+
+The [engine](engine/) saves a request after 40 tokens, and a second engine continues
+it next to other requests. BF16, 20 prompts, up to 200 tokens, same model and machine.
+
+| In the second engine | Expected | Changed | Scores moved |
+|---|---|---|---|
+| exact copy, 6 to 15 rows, all busy (10 sizes) | same | 0/200 | 0/200 |
+| exact copy, 6 rows, 5 of them spare | same | 0/20 | 0/20 |
+| no copy, delivered tokens replayed, 8 rows | same | 0/20 | 0/20 |
+| exact copy, 4 rows, the wrong size group | changes | **15/20** | 20/20 |
+
+Both engines run in one process, so this is still a simulated crash.
 
 ---
 

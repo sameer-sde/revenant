@@ -88,7 +88,9 @@ One entry per working day: what changed, what was learned, what's next.
   temporary after it was destroyed. The trace showed that the tiny model repeated
   one word, so a lost token could have gone unnoticed. Switched to one with varied answers.
 
+- C++ crash test on the M4: 0 of 240 changed and no score moved, at every size from
+  6 to 15 rows, with spare rows, and with replay. The wrong size group changed 15 of 20.
+
 **Next**
-- Run the C++ crash test on the M4, for every batch size from 6 to 15.
 - Engine: limited memory, then an HTTP server.
 - Later: the near-tie warning, which matters less now that changes can be prevented.
