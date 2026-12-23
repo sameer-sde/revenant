@@ -22,6 +22,7 @@ def main():
     ap.add_argument("--dtype", default="bfloat16", choices=["bfloat16", "float32"])
     ap.add_argument("--max-tokens", type=int, default=200)
     ap.add_argument("--crash-at", type=int, default=40)
+    ap.add_argument("--pause", action="store_true", help="also pause the request once, after it was restored")
     ap.add_argument("--quick", action="store_true", help="3 prompts")
     args = ap.parse_args()
 
@@ -37,7 +38,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         job = Path(tmp) / "prompts.json"
         job.write_text(json.dumps(dict(prompts=prompts, stop=sorted(tok.eos_token_ids), crash_at=args.crash_at,
-                                       max_tokens=args.max_tokens, run=3 if args.quick else len(prompts))))
+                                       max_tokens=args.max_tokens, pause=args.pause, run=3 if args.quick else len(prompts))))
         sys.exit(subprocess.run([str(ROOT / "engine/build/crash_test"), str(folder), str(job), args.dtype]).returncode)
 
 

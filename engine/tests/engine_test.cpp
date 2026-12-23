@@ -2,6 +2,7 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -104,6 +105,65 @@ static void recovery(const Model& model, bool with_cache) {
   check(got == want, "no token should be lost, repeated or changed");
 }
 
+static void pausing_is_fair_and_exact(const Model& model) {
+  std::map<int, std::vector<int>> want;
+  for (int id = 0; id < 24; id++) {
+    Engine alone(model);
+    alone.submit(request(id, 20 + 5 * (id % 4)));
+    want[id] = run(alone).at(id);
+  }
+  Engine engine(model, 6, 6, 5);
+  for (int id = 0; id < 24; id++) engine.submit(request(id, 20 + 5 * (id % 4)));
+  std::map<int, std::vector<int>> got;
+  std::map<int, int> pauses;
+  std::optional<int> before;
+  std::set<int> let_in_by_a_pause;
+  while (!engine.idle()) {
+    const auto out = engine.step();
+    const auto now = engine.paused();
+    for (const auto& o : out) {
+      const bool is_new = got[o.id].empty();
+      check(!(is_new && before && now == before), "nobody new should get in while someone is paused");
+      if (is_new && now && now != before) let_in_by_a_pause.insert(o.id);
+      got[o.id].push_back(o.token);
+    }
+    if (now && now != before) pauses[*now]++;
+    before = now;
+  }
+  check(pauses.size() >= 2, "this load should cause some pauses");
+  check(!pauses.count(0), "the oldest request should never be paused");
+  for (const auto& [id, n] : pauses) {
+    check(n == 1, "nobody should be paused twice");
+    check(!let_in_by_a_pause.count(id), "a request let in by a pause should keep its row");
+  }
+  check(got == want, "pausing should not lose, repeat or change a token");
+}
+
+static void nobody_is_paused_early(const Model& model) {
+  Engine engine(model, 6, 6, 1000);
+  for (int id = 0; id < 12; id++) engine.submit(request(id, 20));
+  while (!engine.idle()) {
+    engine.step();
+    check(!engine.paused(), "nobody has waited long enough");
+  }
+}
+
+static void a_paused_request_can_be_saved(const Model& model) {
+  Engine alone(model), engine(model, 6, 6, 3), other(model);
+  alone.submit(request(5, 30));
+  const auto want = run(alone).at(5);
+  for (int id = 0; id < 7; id++) engine.submit(request(id, 30));
+  while (!engine.paused()) engine.step();
+  check(engine.paused() == 5, "the newest running request should be paused");
+  const auto saved = engine.save(5);
+  check(!saved.cache.empty(), "a paused request should keep its cache");
+  other.resume(saved);
+  auto got = saved.delivered;
+  const auto rest = run(other).at(5);
+  got.insert(got.end(), rest.begin(), rest.end());
+  check(got == want, "it should continue exactly in another engine");
+}
+
 static void restore_from_a_copy(const Model& model) { recovery(model, true); }
 static void replay_without_a_copy(const Model& model) { recovery(model, false); }
 
@@ -121,6 +181,9 @@ int main(int argc, char** argv) {
       {"stops at a stop token", stops_at_a_stop_token},
       {"restore from a copy", restore_from_a_copy},
       {"replay without a copy", replay_without_a_copy},
+      {"pausing is fair and exact", pausing_is_fair_and_exact},
+      {"nobody is paused early", nobody_is_paused_early},
+      {"a paused request can be saved", a_paused_request_can_be_saved},
   };
   int passed = 0;
   for (const auto& [name, test] : tests) {

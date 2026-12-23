@@ -67,11 +67,12 @@ def test_scheduler(engine, tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
 
 
-def test_exact_after_a_crash(engine, tmp_path):
+@pytest.mark.parametrize("pause", [False, True])
+def test_exact_after_a_crash(engine, tmp_path, pause):
     make_model(tmp_path, False)
     prompts = [[(11 * i + 5 * j) % 200 for j in range(5 + i)] for i in range(20)]
     job = tmp_path / "prompts.json"
-    job.write_text(json.dumps(dict(prompts=prompts, stop=[], run=2, crash_at=20, max_tokens=50)))
+    job.write_text(json.dumps(dict(prompts=prompts, stop=[], run=2, crash_at=20, max_tokens=50, pause=pause)))
     r = subprocess.run([str(engine.parent / "crash_test"), str(tmp_path), str(job)], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
 

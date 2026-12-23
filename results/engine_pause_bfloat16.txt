@@ -1,0 +1,29 @@
+prompt 1/20 done, about 11.4 min left
+prompt 2/20 done, about 11.0 min left
+prompt 3/20 done, about 10.6 min left
+prompt 4/20 done, about 10.2 min left
+prompt 5/20 done, about 10.4 min left
+prompt 6/20 done, about 10.1 min left
+prompt 7/20 done, about 9.8 min left
+prompt 8/20 done, about 9.5 min left
+prompt 9/20 done, about 8.8 min left
+prompt 10/20 done, about 8.0 min left
+prompt 11/20 done, about 7.3 min left
+prompt 12/20 done, about 6.6 min left
+prompt 13/20 done, about 5.9 min left
+prompt 14/20 done, about 5.2 min left
+prompt 15/20 done, about 4.4 min left
+prompt 16/20 done, about 3.7 min left
+prompt 17/20 done, about 2.7 min left
+prompt 18/20 done, about 1.9 min left
+prompt 19/20 done, about 0.9 min left
+prompt 20/20 done, about 0.0 min left
+
+C++ engine, crash after 40 tokens, first engine 6 rows
+
+after the crash                 expected    changed     scores moved
+paused once, 6 rows             same        0/20        0/20
+paused once, 15 rows            same        0/20        0/20
+restore, 4 rows (wrong group)   changes     15/20       20/20
+
+Every row expected to stay the same did.

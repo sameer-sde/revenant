@@ -44,39 +44,59 @@ struct Output {
 //  - A finished request leaves a spare row behind. Spare rows are cleared after
 //    every step, so they never grow.
 //  - When all rows are taken, requests wait, first come, first served.
+//  - If the first in line has waited `pause_after` steps, the newest running
+//    request is paused to let it in. See find_victim for who is safe.
+//  - A paused request keeps its full cache and gets the next free row, ahead of
+//    everyone. Only one request is paused at a time, so that memory is bounded.
+//
+// Waiting is counted in steps, not seconds, so a run can be repeated exactly.
 class Engine {
  public:
-  explicit Engine(const Model& model, int min_rows = 6, int max_rows = 15);
+  explicit Engine(const Model& model, int min_rows = 6, int max_rows = 15, int pause_after = 200);
 
   void submit(Request request);
   void resume(Saved saved);
   Saved save(int id) const;  // the request keeps running here
 
-  // Let in at most one waiting request, then give every running one a step.
+  // Let in at most one request, then give every running one a step.
   std::vector<Output> step();
 
   int rows() const { return static_cast<int>(rows_.size()); }
   int running() const;
   int waiting() const { return static_cast<int>(waiting_.size()); }
-  bool idle() const { return running() == 0 && waiting_.empty(); }
+  std::optional<int> paused() const;  // id of the paused request
+  bool idle() const { return running() == 0 && waiting_.empty() && !paused_; }
 
  private:
   struct Row {
     Request request;
     std::vector<int> delivered;
-    size_t fed;  // how many delivered tokens the cache already holds
+    size_t fed;         // how many delivered tokens the cache already holds
+    long arrival;       // smaller came earlier
+    bool can_be_paused;
+  };
+  struct Waiting {
+    Saved saved;
+    long arrival;
+    long since;  // the step it started waiting
+    bool can_be_paused = true;
   };
 
   void start(int rows);
   int find_row();
-  void admit(Saved saved, std::vector<Output>& out);
+  int find_victim() const;
+  Saved save_row(int i) const;
+  void let_someone_in(std::vector<Output>& out);
+  void admit(Waiting next, int at, std::vector<Output>& out);
   Output deliver(Row& row, int token, mlx::core::array scores) const;
 
   const Model& model_;
-  const int min_rows_, max_rows_;
+  const int min_rows_, max_rows_, pause_after_;
+  long steps_ = 0, arrivals_ = 0;
   std::vector<std::optional<Row>> rows_;
   std::vector<SlotCache> cache_;  // one per layer
-  std::deque<Saved> waiting_;
+  std::deque<Waiting> waiting_;
+  std::optional<Waiting> paused_;
 };
 
 }  // namespace revenant

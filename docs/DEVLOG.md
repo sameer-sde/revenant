@@ -91,6 +91,13 @@ One entry per working day: what changed, what was learned, what's next.
 - C++ crash test on the M4: 0 of 240 changed and no score moved, at every size from
   6 to 15 rows, with spare rows, and with replay. The wrong size group changed 15 of 20.
 
+- Pausing: when someone has waited 200 steps, the newest request gives up its row and
+  gets the next free one. Nobody is paused twice, and never the oldest.
+- The first plan had a memory limit for paused caches and a rule for dropping some.
+  Allowing only one paused request at a time made both unnecessary.
+- Found while checking the plan: a request that waited 10 seconds to get in would have
+  been the newest, and so the first to be paused. It now keeps its row.
+
 **Next**
-- Engine: limited memory, then an HTTP server.
+- Engine: an HTTP server with streaming, then a memory limit.
 - Later: the near-tie warning, which matters less now that changes can be prevented.

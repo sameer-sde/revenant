@@ -7,10 +7,10 @@ namespace mx = mlx::core;
 
 namespace revenant {
 
-Engine::Engine(const Model& model, int min_rows, int max_rows)
-    : model_(model), min_rows_(min_rows), max_rows_(max_rows) {
-  if (min_rows < 1 || max_rows < min_rows) {
-    throw std::invalid_argument("need 1 <= min_rows <= max_rows");
+Engine::Engine(const Model& model, int min_rows, int max_rows, int pause_after)
+    : model_(model), min_rows_(min_rows), max_rows_(max_rows), pause_after_(pause_after) {
+  if (min_rows < 1 || max_rows < min_rows || pause_after < 1) {
+    throw std::invalid_argument("need 1 <= min_rows <= max_rows and 1 <= pause_after");
   }
   start(min_rows);
 }
@@ -32,33 +32,43 @@ void Engine::resume(Saved saved) {
   if (saved.request.prompt.empty() || saved.request.max_tokens < 1) {
     throw std::invalid_argument("a request needs a prompt and a positive max_tokens");
   }
-  waiting_.push_back(std::move(saved));
+  waiting_.push_back({std::move(saved), arrivals_++, steps_});
+}
+
+std::optional<int> Engine::paused() const {
+  return paused_ ? std::optional(paused_->saved.request.id) : std::nullopt;
+}
+
+Saved Engine::save_row(int i) const {
+  const Row& row = *rows_[i];
+  Saved saved{row.request, row.delivered, {}};
+  // In the middle of a replay the cache is behind, so leave it out.
+  if (row.fed + 1 == row.delivered.size()) {
+    std::vector<mx::array> work;
+    for (const auto& layer : cache_) {
+      const auto [k, v] = layer.extract(i);
+      // Copies, so the request does not depend on this engine's memory.
+      saved.cache.emplace_back(mx::copy(mx::contiguous(k)), mx::copy(mx::contiguous(v)));
+      work.push_back(saved.cache.back().first);
+      work.push_back(saved.cache.back().second);
+    }
+    mx::eval(work);
+  }
+  return saved;
 }
 
 Saved Engine::save(int id) const {
   for (int i = 0; i < rows(); i++) {
-    const auto& row = rows_[i];
-    if (!row || row->request.id != id) {
-      continue;
+    if (rows_[i] && rows_[i]->request.id == id) {
+      return save_row(i);
     }
-    Saved saved{row->request, row->delivered, {}};
-    // In the middle of a replay the cache is behind, so leave it out.
-    if (row->fed + 1 == row->delivered.size()) {
-      std::vector<mx::array> work;
-      for (const auto& layer : cache_) {
-        const auto [k, v] = layer.extract(i);
-        // Copies, so the request does not depend on this engine's memory.
-        saved.cache.emplace_back(mx::copy(mx::contiguous(k)), mx::copy(mx::contiguous(v)));
-        work.push_back(saved.cache.back().first);
-        work.push_back(saved.cache.back().second);
-      }
-      mx::eval(work);
-    }
-    return saved;
   }
-  for (const auto& saved : waiting_) {
-    if (saved.request.id == id) {
-      return saved;
+  if (paused() == id) {
+    return paused_->saved;
+  }
+  for (const auto& w : waiting_) {
+    if (w.saved.request.id == id) {
+      return w.saved;
     }
   }
   throw std::out_of_range("no request with this id");
@@ -84,6 +94,54 @@ int Engine::find_row() {
   return rows() - 1;
 }
 
+// The request to pause, or -1 if everyone is safe. It is the newest one, except:
+//  - the oldest is never paused, so someone always gets to finish
+//  - nobody is paused twice
+//  - a request that waited until someone was paused for it keeps its row
+//  - a request in the middle of a replay would have to start the replay again
+int Engine::find_victim() const {
+  int victim = -1, oldest = -1;
+  for (int i = 0; i < rows(); i++) {
+    const auto& row = rows_[i];
+    if (!row) {
+      continue;
+    }
+    if (oldest < 0 || row->arrival < rows_[oldest]->arrival) {
+      oldest = i;
+    }
+    if (row->can_be_paused && row->fed + 1 == row->delivered.size() &&
+        (victim < 0 || row->arrival > rows_[victim]->arrival)) {
+      victim = i;
+    }
+  }
+  return victim == oldest ? -1 : victim;
+}
+
+void Engine::let_someone_in(std::vector<Output>& out) {
+  if (!paused_ && waiting_.empty()) {
+    return;
+  }
+  int at = find_row();
+  if (at >= 0) {
+    Waiting next = std::move(paused_ ? *paused_ : waiting_.front());
+    paused_ ? paused_.reset() : waiting_.pop_front();
+    admit(std::move(next), at, out);
+    return;
+  }
+  if (paused_ || steps_ - waiting_.front().since < pause_after_ || (at = find_victim()) < 0) {
+    return;
+  }
+  paused_ = Waiting{save_row(at), rows_[at]->arrival, steps_, false};
+  rows_[at].reset();
+  for (auto& layer : cache_) {
+    layer.clear(at);
+  }
+  Waiting next = std::move(waiting_.front());
+  waiting_.pop_front();
+  next.can_be_paused = false;
+  admit(std::move(next), at, out);
+}
+
 Output Engine::deliver(Row& row, int token, mx::array scores) const {
   row.delivered.push_back(token);
   const auto& stop = row.request.stop;
@@ -92,9 +150,9 @@ Output Engine::deliver(Row& row, int token, mx::array scores) const {
   return {row.request.id, token, done, std::move(scores)};
 }
 
-void Engine::admit(Saved saved, std::vector<Output>& out) {
-  const int at = find_row();
-  Row row{std::move(saved.request), std::move(saved.delivered), 0};
+void Engine::admit(Waiting next, int at, std::vector<Output>& out) {
+  Saved& saved = next.saved;
+  Row row{std::move(saved.request), std::move(saved.delivered), 0, next.arrival, next.can_be_paused};
 
   if (!saved.cache.empty()) {
     for (size_t i = 0; i < cache_.size(); i++) {
@@ -129,11 +187,8 @@ void Engine::admit(Saved saved, std::vector<Output>& out) {
 
 std::vector<Output> Engine::step() {
   std::vector<Output> out;
-  if (!waiting_.empty() && running() < max_rows_) {
-    Saved next = std::move(waiting_.front());
-    waiting_.pop_front();
-    admit(std::move(next), out);
-  }
+  steps_++;
+  let_someone_in(out);
   if (running() == 0) {
     return out;
   }

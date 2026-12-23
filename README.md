@@ -22,7 +22,7 @@ workers die, and a study of whether the recovered answer is **the same answer**.
 | **What in the batch matters, BF16** | Padding that is not a multiple of 16, and crossing from 5 to 6 requests |
 | **With slots, inside a size group, BF16** | Changed **0 of 160** answers, at no measurable cost in speed |
 | **The same in the C++ engine, 6 to 15 rows** | Changed **0 of 240** answers |
-| **Tests** | 145, on a tiny random model, no download needed |
+| **Tests** | 146, on a tiny random model, no download needed |
 
 ---
 
