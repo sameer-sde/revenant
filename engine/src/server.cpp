@@ -6,7 +6,10 @@
 //   Streams one JSON object per line: {"token": 123}, and {"token": 5, "done": true}
 //   for the last one. "delivered" continues an answer that another server started:
 //   those tokens are replayed, and only new ones are sent.
-// GET /health      {"running": 3, "waiting": 0, "rows": 6}
+//   A request can be silent for long while it waits, is paused or is replayed, so
+//   {"step": 812} is sent every half second, but only if the engine has moved on.
+//   A frozen engine is silent, and that is how a router can tell.
+// GET /health      {"running": 3, "waiting": 0, "rows": 6, "step": 812}
 //
 // One thread owns the engine. Connections only pass it messages, and it never
 // waits for a connection. One user's problem must not become the engine's problem.
@@ -134,6 +137,7 @@ class EngineThread {
   }
 
   std::atomic<int> running = 0, waiting = 0, rows = 0;
+  std::atomic<long> steps = 0;
 
  private:
   struct New {
@@ -171,6 +175,7 @@ class EngineThread {
       running = engine.running();
       waiting = engine.waiting() + (engine.paused() ? 1 : 0);
       rows = engine.rows();
+      steps++;
     }
   }
 
@@ -185,9 +190,13 @@ class EngineThread {
 
 static Saved read_request(const std::string& body, int vocabulary) {
   const auto j = json::parse(body);
-  Saved s{{0, j.at("prompt"), j.value("max_tokens", 200), j.value("stop", std::vector<int>{})},
-          j.value("delivered", std::vector<int>{}),
-          {}};
+  // One step at a time. When all of this was one nested initializer, GCC freed the
+  // finished parts twice if a later field had the wrong type.
+  auto prompt = j.at("prompt").get<std::vector<int>>();
+  const int max_tokens = j.value("max_tokens", 200);
+  auto stop = j.value("stop", std::vector<int>{});
+  auto delivered = j.value("delivered", std::vector<int>{});
+  Saved s{{0, std::move(prompt), max_tokens, std::move(stop)}, std::move(delivered), {}};
   const auto& r = s.request;
   if (r.prompt.empty()) throw std::invalid_argument("prompt is empty");
   if (r.max_tokens < 1) throw std::invalid_argument("max_tokens must be positive");
@@ -247,7 +256,7 @@ static int run(int argc, char** argv) {
 
   server.Get("/health", [&](const httplib::Request&, httplib::Response& response) {
     response.set_content(json{{"running", engine.running.load()}, {"waiting", engine.waiting.load()},
-                              {"rows", engine.rows.load()}}.dump() + "\n", "application/json");
+                              {"rows", engine.rows.load()}, {"step", engine.steps.load()}}.dump() + "\n", "application/json");
   });
 
   server.Post("/generate", [&](const httplib::Request& request, httplib::Response& response) {
@@ -262,11 +271,26 @@ static int run(int argc, char** argv) {
     if (!id) return send_error(response, 503, "too many requests are waiting");
 
     auto finished = std::make_shared<bool>(false);
+    using Clock = std::chrono::steady_clock;
+    struct Pulse {
+      Clock::time_point last;
+      long step;
+    };
+    auto pulse = std::make_shared<Pulse>(Pulse{Clock::now(), engine.steps});
     response.set_chunked_content_provider(
         "application/x-ndjson",
-        [mailbox, finished](size_t, httplib::DataSink& sink) {
+        [&engine, mailbox, finished, pulse](size_t, httplib::DataSink& sink) {
           const auto items = mailbox->take();
-          if (items.empty()) return sink.is_writable();  // false once the user has left
+          if (items.empty()) {
+            const long step = engine.steps;
+            if (step == pulse->step || Clock::now() - pulse->last < std::chrono::milliseconds(500)) {
+              return sink.is_writable();  // false once the user has left
+            }
+            *pulse = {Clock::now(), step};
+            const auto line = json{{"step", step}}.dump() + "\n";
+            return sink.write(line.data(), line.size());
+          }
+          pulse->last = Clock::now();
           std::string lines;
           for (const auto& item : items) {
             json line = {{"token", item.token}};

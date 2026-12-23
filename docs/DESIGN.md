@@ -72,7 +72,16 @@ takes about as long for 6 rows as for 1. Two groups read them twice.
 - More than 15 users: a second batch of at least 6, and a queue when memory is full.
 - Every size from 6 to 15 gave exact answers in the C++ engine (0 of 200 changed).
 
-## Planned system (not built)
+## If the router itself crashes (decided, not built)
+
+- Workers keep going for about 15 seconds without a router, and keep their output.
+- A small record on disk holds each request's prompt, settings, attempt number and
+  worker. It is written when a request is assigned or moved, not for every token. The
+  attempt number has to survive, or a new router could trust an old worker.
+- The last token the user got can only come from the user, because the old router may
+  have sent tokens that never arrived.
+
+## Planned system (partly built)
 
 ```mermaid
 flowchart LR

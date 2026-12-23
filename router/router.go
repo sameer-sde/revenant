@@ -1,0 +1,327 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"sync/atomic"
+	"time"
+)
+
+// Job is a request in tokens. Workers take the same format.
+type Job struct {
+	Prompt    []int `json:"prompt"`
+	MaxTokens int   `json:"max_tokens"`
+	Stop      []int `json:"stop"`
+	Delivered []int `json:"delivered"`
+}
+
+type Options struct {
+	Silence     time.Duration // give up on a worker that shows no progress for this long
+	Patience    time.Duration // how long a request may wait for any worker
+	MaxLost     int           // give up on a request that lost this many workers
+	HealthEvery time.Duration
+}
+
+// Router sends each request to a worker, and moves it to another one if that
+// worker is lost, continuing after the last token it accepted.
+type Router struct {
+	workers []*Worker
+	client  *http.Client
+	opt     Options
+	lastID  atomic.Int64
+}
+
+func NewRouter(urls []string, opt Options) *Router {
+	// A new connection per attempt, so that a dead worker's connection is never reused.
+	r := &Router{client: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}, opt: opt}
+	for _, u := range urls {
+		r.workers = append(r.workers, &Worker{URL: u})
+	}
+	return r
+}
+
+// Watch keeps checking which workers are up, until ctx ends.
+func (r *Router) Watch(ctx context.Context) {
+	for _, w := range r.workers {
+		go w.watch(ctx, r.client, r.opt.HealthEvery)
+	}
+}
+
+var (
+	errBusy    = errors.New("worker is full")
+	errSilent  = errors.New("no progress")
+	errGone    = errors.New("the user left")
+	errNobody  = errors.New("no worker is available")
+	errTooMany = errors.New("this request lost too many workers")
+)
+
+// rejected means the request itself is wrong. Another worker would say the same.
+type rejected struct {
+	status int
+	body   []byte
+}
+
+func (e *rejected) Error() string { return fmt.Sprintf("rejected with status %d", e.status) }
+
+// pick returns the worker with the fewest attempts, and counts this one. It
+// avoids `not` unless there is nobody else.
+func (r *Router) pick(not *Worker) *Worker {
+	var best *Worker
+	least := 0
+	for _, w := range r.workers {
+		w.mu.Lock()
+		up, active := w.up, w.active
+		w.mu.Unlock()
+		if w == not {
+			active += 1 << 20
+		}
+		if up && (best == nil || active < least) {
+			best, least = w, active
+		}
+	}
+	if best != nil {
+		best.mu.Lock()
+		best.active++
+		best.mu.Unlock()
+	}
+	return best
+}
+
+// Run gets the whole answer, from as many workers as it takes. emit is called
+// once per new token, in order.
+func (r *Router) Run(ctx context.Context, id int64, job Job, emit func(token int, done bool) error) error {
+	// Never nil, because nil becomes null in JSON and a worker wants a list.
+	accepted := append([]int{}, job.Delivered...)
+	job.Stop = append([]int{}, job.Stop...)
+	var last *Worker
+	var lostAt time.Time
+	lost := 0
+	waitUntil := time.Now().Add(r.opt.Patience)
+
+	for attempt := 1; ; attempt++ {
+		w := r.pick(last)
+		for w == nil {
+			if time.Now().After(waitUntil) {
+				return errNobody
+			}
+			select {
+			case <-ctx.Done():
+				return errGone
+			case <-time.After(50 * time.Millisecond):
+			}
+			w = r.pick(last)
+		}
+		if attempt > 1 {
+			log.Printf("request %d: attempt %d on %s, accepted through token %d", id, attempt, w.URL, len(accepted))
+		}
+
+		job.Delivered = accepted
+		err := r.attempt(ctx, w, job, func(token int, done bool) error {
+			if !lostAt.IsZero() {
+				log.Printf("request %d: continued after %d ms", id, time.Since(lostAt).Milliseconds())
+				lostAt = time.Time{}
+			}
+			accepted = append(accepted, token)
+			return emit(token, done)
+		})
+		w.release()
+
+		var bad *rejected
+		switch {
+		case err == nil:
+			return nil
+		case ctx.Err() != nil || errors.Is(err, errGone):
+			return errGone
+		case errors.As(err, &bad):
+			return err
+		case errors.Is(err, errBusy):
+			if time.Now().After(waitUntil) {
+				return errBusy
+			}
+			time.Sleep(50 * time.Millisecond)
+		default:
+			log.Printf("request %d: lost %s after token %d: %v", id, w.URL, len(accepted), err)
+			w.set(false, err.Error())
+			lostAt = time.Now()
+			waitUntil = lostAt.Add(r.opt.Patience)
+			// A request that kills every worker it touches must not go on forever.
+			if lost++; lost >= r.opt.MaxLost {
+				return errTooMany
+			}
+		}
+		last = w
+	}
+}
+
+type line struct {
+	Token *int  `json:"token"`
+	Done  bool  `json:"done"`
+	Step  int64 `json:"step"`
+	err   error
+}
+
+// attempt runs the job on one worker until the answer ends or the worker is lost.
+//
+// This is the fence. Only this function's own reader can deliver lines, and it is
+// tied to one connection. Once attempt returns, nobody listens to that connection,
+// so a worker that wakes up later cannot reach the user. Closing it also tells the
+// worker to stop, but nothing depends on that message arriving.
+func (r *Router) attempt(ctx context.Context, w *Worker, job Job, emit func(int, bool) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	lines := make(chan line)
+	go r.read(ctx, w, job, lines)
+
+	silence := time.NewTimer(r.opt.Silence)
+	defer silence.Stop()
+	for {
+		select {
+		case l := <-lines:
+			if l.err != nil {
+				return l.err
+			}
+			if l.Token != nil {
+				if err := emit(*l.Token, l.Done); err != nil {
+					return errGone
+				}
+				if l.Done {
+					return nil
+				}
+			}
+			silence.Reset(r.opt.Silence)
+		case <-silence.C:
+			return errSilent
+		case <-ctx.Done():
+			return errGone
+		}
+	}
+}
+
+// read sends the job to a worker and passes on every complete line it answers.
+func (r *Router) read(ctx context.Context, w *Worker, job Job, out chan<- line) {
+	send := func(l line) bool {
+		select {
+		case out <- l:
+			return l.err == nil
+		case <-ctx.Done():
+			return false
+		}
+	}
+	body, err := json.Marshal(job)
+	if err != nil {
+		send(line{err: err})
+		return
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL+"/generate", bytes.NewReader(body))
+	if err != nil {
+		send(line{err: err})
+		return
+	}
+	res, err := r.client.Do(req)
+	if err != nil {
+		send(line{err: err})
+		return
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		text, _ := io.ReadAll(io.LimitReader(res.Body, 1<<16))
+		switch {
+		case res.StatusCode == http.StatusServiceUnavailable:
+			send(line{err: errBusy})
+		case res.StatusCode < 500:
+			send(line{err: &rejected{res.StatusCode, text}})
+		default:
+			send(line{err: fmt.Errorf("status %d", res.StatusCode)})
+		}
+		return
+	}
+	in := bufio.NewReader(res.Body)
+	for {
+		text, err := in.ReadBytes('\n')
+		if err != nil {
+			// The worker died. Half a line is thrown away: {"token": 12 may have been 123.
+			send(line{err: fmt.Errorf("connection lost: %w", err)})
+			return
+		}
+		var l line
+		if err := json.Unmarshal(text, &l); err != nil {
+			l = line{err: fmt.Errorf("bad line: %w", err)}
+		}
+		if !send(l) {
+			return
+		}
+	}
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(map[string]string{"error": message})
+}
+
+func (r *Router) generate(w http.ResponseWriter, req *http.Request) {
+	job := Job{MaxTokens: 200, Stop: []int{}, Delivered: []int{}}
+	if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 1<<20)).Decode(&job); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	started := false
+	out := http.NewResponseController(w)
+	id := r.lastID.Add(1)
+	err := r.Run(req.Context(), id, job, func(token int, done bool) error {
+		if !started {
+			started = true
+			w.Header().Set("Content-Type", "application/x-ndjson")
+		}
+		end := "}\n"
+		if done {
+			end = ",\"done\":true}\n"
+		}
+		if _, err := fmt.Fprintf(w, "{\"token\":%d%s", token, end); err != nil {
+			return err
+		}
+		return out.Flush()
+	})
+	var bad *rejected
+	switch {
+	case err == nil || errors.Is(err, errGone):
+	case started: // too late for a status code
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+	case errors.As(err, &bad):
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(bad.status)
+		w.Write(bad.body)
+	default:
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+	}
+}
+
+func (r *Router) health(w http.ResponseWriter, _ *http.Request) {
+	type state struct {
+		URL    string `json:"url"`
+		Up     bool   `json:"up"`
+		Active int    `json:"active"`
+	}
+	all := []state{}
+	for _, x := range r.workers {
+		x.mu.Lock()
+		all = append(all, state{x.URL, x.up, x.active})
+		x.mu.Unlock()
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"workers": all})
+}
+
+func (r *Router) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /generate", r.generate)
+	mux.HandleFunc("GET /health", r.health)
+	return mux
+}

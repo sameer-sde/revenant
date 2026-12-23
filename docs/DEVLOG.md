@@ -107,7 +107,19 @@ One entry per working day: what changed, what was learned, what's next.
 - Bug found by hand: two servers could start on the same port, because the HTTP
   library allows it by default. The second one now refuses to start.
 
+- Router in Go: least busy worker, one connection per attempt, and moving an answer when
+  a worker dies or shows no progress for 5 seconds.
+- Crash test with real processes on the tiny model: 72 answers, 36 of them lost their
+  worker to `kill -9` or a freeze, 0 changed.
+- Found by that test: `"delivered": null` crashed the server. An exception inside a nested
+  initializer made GCC free the same memory twice. The address sanitizer pointed to
+  the line. Any user could have done this with one request.
+- Also found: a limit of 0.5 seconds without progress declared healthy workers dead,
+  and moving their work caused more false alarms until requests failed. The router now
+  refuses less than 2 seconds.
+
 **Next**
-- Cluster: several servers behind a router.
+- Kill workers with a real model on the M4.
+- Survive a crash of the router.
 - Engine: a memory limit, and speed compared with other engines.
 - Later: the near-tie warning, which matters less now that changes can be prevented.

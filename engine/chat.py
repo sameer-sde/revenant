@@ -1,5 +1,5 @@
 """
-Chat with the engine. Start revenant_server first.
+Chat with the engine. Start revenant_server first, or the router with some workers.
 
   python engine/chat.py
   python engine/chat.py "Why is the sky blue?"
@@ -21,8 +21,13 @@ def answer(url, tok, messages, max_tokens):
     try:
         with urllib.request.urlopen(urllib.request.Request(url + "/generate", body)) as r:
             for line in r:
+                line = json.loads(line)
+                if "error" in line:
+                    raise SystemExit(f"\nserver: {line['error']}")
+                if "token" not in line:  # only a sign of life
+                    continue
                 first = first or time.time()
-                tokens.append(json.loads(line)["token"])
+                tokens.append(line["token"])
                 text = tok.decode([t for t in tokens if t not in stop])
                 if not text.endswith("\ufffd"):  # half of a character: wait for the rest
                     print(text[len(shown):], end="", flush=True)

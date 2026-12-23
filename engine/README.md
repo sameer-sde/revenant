@@ -4,7 +4,7 @@ The C++ serving engine, built on MLX's C++ library.
 
 **Now:** serves many requests together in batches of 6 to 15 rows, and can save a
 request and continue it in another engine. An HTTP server streams the answers.
-**Next:** several of these servers behind a router.
+The [router](../router/README.md) puts several of these servers behind one address.
 
 ## Build
 
@@ -42,6 +42,8 @@ The router will handle text. Recovery needs the exact tokens anyway.
 
 `GET /health` shows how many requests are running and waiting.
 
+- A request can be silent for long while it waits, is paused or is replayed, so
+  `{"step": 812}` is sent every half second, but only if the engine has moved on.
 - One thread owns the engine. Connections only pass it messages.
 - When a user leaves, their request is cancelled and its row is freed.
 - The engine never waits for a slow reader. Unsent tokens are kept, which is cheap: a

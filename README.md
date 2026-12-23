@@ -8,8 +8,9 @@ workers die, and a study of whether the recovered answer is **the same answer**.
 
 > **Status: phase 0 done.** Recovery at BF16 can keep an answer exactly, if the
 > request keeps the same shape. Crashes are simulated so far: no process has been
-> killed yet. The C++ engine serves many requests at once and passes the same test.
-> The cluster is not built yet.
+> killed in the results below. The C++ engine passes the same test, and a router now
+> moves answers between worker processes that really are killed. Results on a real
+> model come next.
 
 ## Results at a glance
 
@@ -22,7 +23,7 @@ workers die, and a study of whether the recovered answer is **the same answer**.
 | **What in the batch matters, BF16** | Padding that is not a multiple of 16, and crossing from 5 to 6 requests |
 | **With slots, inside a size group, BF16** | Changed **0 of 160** answers, at no measurable cost in speed |
 | **The same in the C++ engine, 6 to 15 rows** | Changed **0 of 240** answers |
-| **Tests** | 164, on a tiny random model, no download needed |
+| **Tests** | 182, on a tiny random model, no download needed |
 
 ---
 
@@ -290,9 +291,9 @@ that a deliberately corrupted cache is noticed.
 | Phase | Status |
 |---|---|
 | 0. Does recovery change answers? | ✅ Done |
-| 1. Engine in C++: slots, batching, preemption | 🔨 In progress |
-| 2. Cluster: router, prefill and decode workers | Planned |
-| 3. Recovery: survive `kill -9` | Planned |
+| 1. Engine in C++: slots, batching, pausing, HTTP server | ✅ First version |
+| 2. Cluster: a router and several workers | 🔨 In progress |
+| 3. Recovery: survive `kill -9` | 🔨 In progress |
 | 4. Proof: simulated crashes under [Phantom](https://github.com/sameer-sde/phantom-kv) | Planned |
 | 5. Study and paper | Planned |
 
@@ -302,6 +303,7 @@ Details in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ```
 engine/                              the serving engine in C++, with an HTTP server
+router/                              the router in Go, and the kill -9 test
 experiments/recovery_experiment.py   one request at a time
 experiments/batch_experiment.py      recovery into a batch with other requests
 experiments/cause_experiment.py      what about the batch changes the answer

@@ -27,7 +27,7 @@ def post(url, **body):
 
 
 def ask(url, **body):
-    lines = [json.loads(x) for x in post(url, **body)]
+    lines = [x for x in map(json.loads, post(url, **body)) if "token" in x]
     assert [x.get("done", False) for x in lines] == [False] * (len(lines) - 1) + [True]
     return [x["token"] for x in lines]
 
@@ -64,6 +64,16 @@ def test_continues_an_answer_from_another_server(server):
     full = ask(server, prompt=PROMPT, max_tokens=40)
     for k in (1, 17, 39):
         assert ask(server, prompt=PROMPT, max_tokens=40, delivered=full[:k]) == full[k:]
+
+
+def test_signs_of_life_while_waiting(server):
+    stay = [post(server, prompt=PROMPT, max_tokens=4000) for _ in range(15)]
+    wait_for(server, running=15)
+    line = json.loads(post(server, prompt=PROMPT, max_tokens=5).readline())
+    assert "token" in line or line["step"] > 0
+    for r in stay:
+        r.close()
+    wait_for(server, running=0)
 
 
 def test_stop_token(server):
@@ -115,7 +125,8 @@ def test_a_reader_who_stops_does_not_block_others(server):
     (dict(prompt=[1] * 100, max_tokens=4000), "at most"),
     (dict(prompt=[1], max_tokens=2, delivered=[3, 4]), "already"),
     (dict(prompt=[1], delivered=[3], stop=[3]), "stop token"),
-    (dict(prompt="hello"), "type"),
+    *[(dict(prompt=[1, 2, 3], stop=[1], delivered=[2]) | {field: wrong}, "type")
+      for field in ("prompt", "max_tokens", "stop", "delivered") for wrong in (None, "hello", {"a": 1}, ["b"])],
 ])
 def test_bad_requests(server, body, message):
     with pytest.raises(urllib.error.HTTPError) as e:
