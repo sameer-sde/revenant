@@ -3,5 +3,5 @@ __pycache__/
 .pytest_cache/
 .venv/
 build/
-results_*_quick.csv
+*_quick.csv
 .DS_Store

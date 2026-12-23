@@ -1,0 +1,42 @@
+prompt 1/20 done, about 12.9 min left
+prompt 2/20 done, about 12.5 min left
+prompt 3/20 done, about 14.8 min left
+prompt 4/20 done, about 14.6 min left
+prompt 5/20 done, about 14.2 min left
+prompt 6/20 done, about 13.0 min left
+prompt 7/20 done, about 12.6 min left
+prompt 8/20 done, about 11.6 min left
+prompt 9/20 done, about 10.6 min left
+prompt 10/20 done, about 10.1 min left
+prompt 11/20 done, about 9.1 min left
+prompt 12/20 done, about 8.4 min left
+prompt 13/20 done, about 7.4 min left
+prompt 14/20 done, about 6.6 min left
+prompt 15/20 done, about 5.4 min left
+prompt 16/20 done, about 4.4 min left
+prompt 17/20 done, about 3.2 min left
+prompt 18/20 done, about 2.2 min left
+prompt 19/20 done, about 1.1 min left
+prompt 20/20 done, about 0.0 min left
+
+Qwen/Qwen2.5-1.5B-Instruct  bfloat16  batch of 4, crash after 40 tokens
+
+test                   changed   95% range  first logit diff
+rerun                     0/20      0%-16%                 0
+restore/same              0/20      0%-16%                 0
+restore/others           11/20     34%-74%              0.25
+restore/alone            16/20     58%-92%            0.3125
+restore/8                15/20     53%-89%            0.3125
+replay-alone/others      14/20     48%-85%             0.375
+replay-batch/others      12/20     39%-78%             0.375
+rebuild/others           16/20     58%-92%               0.5
+
+Could a small gap between the top two words warn us?
+gap at most    changes caught  words flagged
+0                       36/84           1.8%
+0.125                   80/84           5.8%
+0.25                    84/84           9.5%
+0.5                     84/84          15.7%
+1.0                     84/84          27.1%
+
+Saved batch_bfloat16.csv

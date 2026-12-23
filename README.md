@@ -6,17 +6,17 @@
 An LLM serving cluster, built from scratch, that keeps answering when its
 workers die, and a study of whether the recovered answer is **the same answer**.
 
-> **Status: phase 0.** The first experiment has been run on a real model, one
-> request at a time. The cluster is not built yet.
+> **Status: phase 0.** Two experiments have been run on a real model: one request
+> at a time, and requests sharing a batch. The cluster is not built yet.
 
 ## Results at a glance
 
 | | |
 |---|---|
-| **One-pass recovery, BF16** | Changed **47 of 76** recovered answers |
-| **One-by-one replay or restored cache, BF16** | Changed **0 of 114**, with identical logits |
-| **Any method, FP32** | Changed **0 of 195** |
-| **Methods under test** | 5, plus a no-crash control |
+| **Alone, one-pass recovery, BF16** | Changed **47 of 76** answers |
+| **Alone, one-by-one replay or restored cache, BF16** | Changed **0 of 114**, with identical logits |
+| **Exact cache copy, moved to a different batch, BF16** | Changed **42 of 60** answers |
+| **All of the above at FP32** | Changed **0 of 315** |
 | **Tests** | 32, on a tiny random model, no download needed |
 
 ---
@@ -68,7 +68,7 @@ ignore the other rows.
 
 ---
 
-## Phase 0 results
+## Phase 0 results: one request at a time
 
 Qwen2.5-1.5B-Instruct, greedy decoding, one request at a time, MacBook Air M4
 (16 GB), mlx 0.33.0, mlx-lm 0.32.2. 20 prompts, up to 256 tokens, checkpoint
@@ -109,6 +109,43 @@ every 32 tokens. Answers that ended before a crash point are left out.
 - Zero changes in 20 prompts does not mean it never happens.
 
 Raw data: [results/](results/)
+
+---
+
+## Phase 0 results: requests sharing a batch
+
+A server decodes many requests together, and after a crash a request joins a
+different batch. Here a batch of 4 crashes after 40 tokens. Same model, machine
+and versions, 20 prompts, up to 200 tokens.
+
+| How our cache comes back | Batch it joins | BF16 changed | FP32 changed |
+|---|---|---|---|
+| no crash (control) | the same | 0/20 | 0/20 |
+| exact copy (control) | the same 4 requests | 0/20 | 0/20 |
+| exact copy | 4, different neighbours | **11/20** | 0/20 |
+| exact copy | alone | **16/20** | 0/20 |
+| exact copy | 8 | **15/20** | 0/20 |
+| replayed by itself | 4, different neighbours | **14/20** | 0/20 |
+| replayed in a batch of 4 | 4, different neighbours | **12/20** | 0/20 |
+| rebuilt in one pass | 4, different neighbours | **16/20** | 0/20 |
+
+- **An exact copy of the cache is not enough.** It gave the same answer only
+  when the request went back to the same batch.
+- The ranges are wide with 20 prompts, so the changed rows should not be ranked.
+- This is not special to crashes: a batch can also change while a server runs
+  normally. That batching affects outputs is already known.
+
+**Where the answers split.** Every one of the 84 changes at BF16 happened at a
+word where the top two scores were close:
+
+| Gap between the top two words | Changes caught | Words flagged |
+|---|---|---|
+| 0 (exact tie) | 36/84 | 1.8% |
+| up to 0.125 | 80/84 | 5.8% |
+| up to 0.25 | 84/84 | 9.5% |
+
+The gap was measured in the uninterrupted answer. A recovering worker cannot see
+that, so whether this works as a warning is still to be tested.
 
 ---
 

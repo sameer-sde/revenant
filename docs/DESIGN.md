@@ -60,7 +60,8 @@ flowchart LR
 
 ## Known limits
 
-- The first experiment runs one request at a time. Batching other requests
-  alongside is another source of rounding differences and is not covered yet.
+- At BF16 an exact copy of the KV cache is not enough: joining a different batch
+  changes answers too. Whether batch size, padding or the neighbours' words
+  cause it is not known yet, and the engine design depends on the answer.
 - Workers sharing one Mac share one GPU, so cluster throughput measured there
   will not represent separate machines.

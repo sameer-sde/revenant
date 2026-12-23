@@ -33,6 +33,17 @@ One entry per working day: what changed, what was learned, what's next.
 - FP32 `ckpt+rebuild` took 227 ms after 40 tokens and only 99 ms after 150. More
   work should not be faster. Not explained yet, so FP32 timings are not in the README.
 
+**Then: requests sharing a batch**
+- Built `experiments/batch_experiment.py`, with a restored copy of the whole
+  batch as a second control. Both controls changed 0 of 20.
+- BF16: an exact copy of the cache changed 42 of 60 answers after moving to a
+  different batch. So saving the cache is not enough by itself.
+- FP32: 0 of 120 changed in the same tests.
+- All 84 changes happened where the top two words were within 0.25 of each other.
+- The guess beforehand was that batch size would matter. A batch of the same
+  size with different neighbours changed answers too, so size is not the whole story.
+
 **Next**
-- Batch other requests alongside the recovered one, as a real server does.
+- Find what about the batch changes the answer: size, padding or neighbours.
+- Test the near-tie warning from the recovering worker's side.
 - Read Dynamo issue #19213 and PR #19831 in full.
