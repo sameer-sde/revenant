@@ -24,3 +24,8 @@ FetchContent_MakeAvailable(json)
 add_executable(revenant src/main.cpp src/model.cpp)
 target_compile_options(revenant PRIVATE -Wall -Wextra)
 target_link_libraries(revenant PRIVATE mlx nlohmann_json::nlohmann_json)
+
+add_executable(slot_cache_test tests/slot_cache_test.cpp)
+target_include_directories(slot_cache_test PRIVATE src)
+target_compile_options(slot_cache_test PRIVATE -Wall)
+target_link_libraries(slot_cache_test PRIVATE mlx)
