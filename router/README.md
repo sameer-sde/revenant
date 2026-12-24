@@ -89,17 +89,17 @@ involved. The first 9,000 seeds: 49,362 answers, 0 wrong.
 python plant_bugs.py
 ```
 
-This puts bugs in on purpose, to see if the simulation would notice. 400 seeds each:
+This puts bugs in on purpose, to see if the simulation would notice. 500 seeds each:
 
 | Planted bug | Failing seeds | Mostly noticed as |
 |---|---|---|
 | none | **0** | |
-| The old worker is still heard | 12 | other words |
-| One entry of a cache copy is wrong | 145 | wrong cache read |
-| A word is lost in the move | 150 | a word is missing |
-| A word is sent twice in the move | 212 | a word came twice |
+| The old worker is still heard | 17 | other words |
+| One entry of a cache copy is wrong | 180 | wrong cache read |
+| A word is lost in the move | 185 | a word is missing |
+| A word is sent twice in the move | 263 | a word came twice |
 | Copies of another question are used | 2 | wrong cache read, the words were right |
-| A silent worker is never given up on | 43 | never finished |
+| A silent worker is never given up on | 46 | never finished |
 
 **It found a real bug.** Copies were matched by key and by the words of the answer, but not by
 the question. Two requests with the same key could share a cache. It is fixed, and is now

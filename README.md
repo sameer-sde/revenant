@@ -388,13 +388,30 @@ rounds of each kind, with copies. The router was started again after 1 second:
 
 ## Quick start
 
-Needs Python 3.10+ and an Apple Silicon Mac. The first run downloads the model (about 3 GB).
+Needs an Apple Silicon Mac with 16 GB, Python 3.10+, CMake 3.25+, Go 1.25+ and a C++20
+compiler (`xcode-select --install`). The first run downloads the model (about 3 GB).
+
+**Build the engine and the router:**
 
 ```bash
 git clone https://github.com/sameer-sde/revenant && cd revenant
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
+cmake -S engine -B engine/build && cmake --build engine/build -j
+(cd router && go build -o router .)
+```
+
+**See an answer survive a crash:**
+
+```bash
+python router/demo.py                  # kills the worker that is answering
+python router/demo.py --crash router   # kills the router instead
+```
+
+**Run the experiments.** These need only Python, not the build:
+
+```bash
 python experiments/recovery_experiment.py --quick          # 3 prompts, checks it works
 python experiments/recovery_experiment.py                  # 20 prompts, BF16
 python experiments/recovery_experiment.py --dtype float32  # the same at higher precision
@@ -417,8 +434,8 @@ that a deliberately corrupted cache is noticed.
 | Phase | Status |
 |---|---|
 | 0. Does recovery change answers? | ✅ Done |
-| 1. Engine in C++: slots, batching, pausing, HTTP server | ✅ First version |
-| 2. Cluster: a router and several workers | ✅ On one machine |
+| 1. Engine in C++: slots, batching, pausing, HTTP server | ✅ First version, not compared with the Python batch experiments |
+| 2. Cluster: a router and several workers | ✅ On one machine, without separate prefill and decode workers |
 | 3. Recovery: survive `kill -9` | ✅ Workers and the router |
 | 4. Proof: simulated crashes, after [Phantom](https://github.com/sameer-sde/phantom-kv) | ✅ 9,000 seeds, 6 of 6 planted bugs caught |
 | 5. Study and paper | 🔨 NVIDIA test done, paper drafted |
