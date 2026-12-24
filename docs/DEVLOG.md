@@ -173,8 +173,12 @@ One entry per working day: what changed, what was learned, what's next.
 - A simulation in the style of Phantom: the real router on a fake clock and network, workers
   whose cache holds tags, and crashes from a seed. 9,000 seeds, 49,362 answers, 0 wrong.
   All six bugs planted on purpose are noticed.
+- The same questions on an NVIDIA T4 with PyTorch at FP16: one-pass recovery changed 5 of 20
+  answers, one-by-one replay and exact copies 0 of 20 in a batch of the same size.
 
 **Found**
+- On the T4, 8 rows match only 9, not 6 to 15 as on the M4. The length of the neighbours,
+  which mattered on an ordinary CPU, made no difference there.
 - The simulation found a real bug, in 1 of its first 3,000 seeds: cache copies were matched
   by key and answer, but not by question. A test showed the same in the C++ engine.
 - At first the simulation missed two of the six planted bugs: a machine without power still
@@ -190,5 +194,5 @@ One entry per working day: what changed, what was learned, what's next.
   real peak showed it. Growing the batch needed the old and the new cache at once.
 
 **Next**
-- One test on an NVIDIA GPU, and the paper.
+- The paper, a new demo recording, and release v0.3.0.
 - Later: the near-tie warning, which matters less now that changes can be prevented.

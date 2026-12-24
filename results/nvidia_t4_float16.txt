@@ -1,0 +1,37 @@
+Tesla T4, PyTorch 2.14.1+cu130, float16, Qwen/Qwen2.5-1.5B-Instruct
+first answer: 'A refrigerator works by using a process called refrigeration, which involves the use of a refrigerant to absorb heat from the interior of the refriger'
+
+1. Which batches give the same scores? 24 steps each, compared with 8 rows.
+
+batch                              row as long as needed    row always full length
+1 rows                                   0 of 5, 5.5e-02           0 of 5, 5.5e-02
+2 rows                                   0 of 5, 5.5e-02           0 of 5, 5.5e-02
+3 rows                                   0 of 5, 5.5e-02           0 of 5, 5.5e-02
+4 rows                                   0 of 5, 7.0e-02           0 of 5, 7.0e-02
+5 rows                                   0 of 5, 7.0e-02           0 of 5, 7.0e-02
+6 rows                                   0 of 5, 4.9e-02           0 of 5, 4.9e-02
+7 rows                                   0 of 5, 4.9e-02           0 of 5, 4.9e-02
+8 rows                                   5 of 5, 0.0e+00           5 of 5, 0.0e+00
+9 rows                                   5 of 5, 0.0e+00           5 of 5, 0.0e+00
+12 rows                                  0 of 5, 4.7e-02           0 of 5, 4.7e-02
+15 rows                                  0 of 5, 4.7e-02           0 of 5, 4.7e-02
+16 rows                                  0 of 5, 5.1e-02           0 of 5, 5.1e-02
+17 rows                                  0 of 5, 6.2e-02           0 of 5, 6.2e-02
+24 rows                                  0 of 5, 6.2e-02           0 of 5, 6.2e-02
+32 rows                                  0 of 5, 6.2e-02           0 of 5, 6.2e-02
+8 rows, another row                      5 of 5, 0.0e+00           5 of 5, 0.0e+00
+8 rows, busy                             5 of 5, 0.0e+00           5 of 5, 0.0e+00
+8 rows, busy with longer ones            5 of 5, 0.0e+00           5 of 5, 0.0e+00
+(requests with identical scores, and the largest difference)
+
+2. After a crash, how many answers change? 10 prompts, lost after 2 places each.
+
+cache rebuilt by              into                     as needed   full length
+nothing lost                  8 rows, busy               0 of 10       0 of 10
+one pass over everything      8 rows, busy               5 of 20       5 of 20
+one token at a time           8 rows, busy               0 of 20       0 of 20
+an exact copy                 8 rows, busy               0 of 20       0 of 20
+one token at a time           3 rows, busy               3 of 20       3 of 20
+one token at a time           1 row                      5 of 20       5 of 20
+
+21.8 minutes

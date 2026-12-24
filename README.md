@@ -28,6 +28,7 @@ it, word for word. Try it with [`python router/demo.py`](router/README.md).*
 | **What in the batch matters, BF16** | Padding that is not a multiple of 16, and crossing from 5 to 6 requests |
 | **With slots, inside a size group, BF16** | Changed **0 of 160** answers, at no measurable cost in speed |
 | **The same in the C++ engine, 6 to 15 rows** | Changed **0 of 240** answers |
+| **On an NVIDIA T4 with PyTorch, FP16** | One-pass recovery changed **5 of 20** answers, one-by-one replay into a batch of the same size **0 of 20** |
 | **Simulated crashes** | **49,362** answers in 9,000 seeds, **0** wrong. It found 1 real bug, now fixed, and all 6 planted ones ([how](router/README.md#thousands-of-simulated-crashes)) |
 | **Tests** | 215, on a tiny random model, no download needed |
 
@@ -247,6 +248,33 @@ recovery is what this project is about.
   4096 cached tokens for this kind of model.
 - Keeping to a size group costs something when traffic crosses it. The engine
   avoids that by always using 6 to 15 rows ([why](docs/DESIGN.md)).
+
+---
+
+## The same on an NVIDIA GPU
+
+Everything above ran on an Apple M4 with MLX. This asks the same on a Tesla T4 with PyTorch
+2.14 at FP16, which that card has instead of BF16. Same model, 10 prompts, each answer lost
+at 2 places and moved into a batch with other requests:
+
+| Cache rebuilt by | Into a batch of | Answers changed |
+|---|---|---|
+| nothing lost, only other neighbours | 8 rows | **0 of 10** |
+| one pass over everything | 8 rows | 5 of 20 |
+| one token at a time | 8 rows | **0 of 20** |
+| an exact copy | 8 rows | **0 of 20** |
+| one token at a time | 3 rows | 3 of 20 |
+| one token at a time | 1 row | 5 of 20 |
+
+**The idea carries over, the size groups do not.** On the M4, any batch of 6 to 15 rows gives
+the same bits. On the T4, of the 14 other sizes tried, only 9 rows gave the same scores as 8.
+So an engine there should always run **one fixed number of rows**. Which row a request is in,
+who its neighbours are and how long they are made no difference.
+
+- 0 of 20 still allows a true rate of up to 17% (95% range). The stronger sign is that the
+  scores were equal bit for bit in all 5 requests compared, over 24 steps.
+- This was a small PyTorch program with the engine's layout, not the C++ engine, and one
+  GPU model. The output is in [`results/nvidia_t4_float16.txt`](results/nvidia_t4_float16.txt).
 
 ---
 

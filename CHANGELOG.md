@@ -5,6 +5,7 @@ details are in the [devlog](docs/DEVLOG.md).
 
 ## Unreleased
 
+- The main experiment on an NVIDIA T4: the idea carries over, the size groups do not.
 - Fixed: cache copies of another question could be used if two requests had the same key and
   their answers began with the same words. The simulation below found it.
 - Thousands of simulated crashes with a model without weights, and planted bugs.

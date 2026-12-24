@@ -153,6 +153,7 @@ flowchart LR
 ## Known limits
 
 - The size groups (1, 2 to 5, 6 to 15) come from MLX 0.33.0 on M3 and later chips.
-  Another version or chip needs its own measurement.
+  Another version or chip needs its own measurement. On an NVIDIA T4 with PyTorch the groups
+  were much smaller: 8 rows matched only 9. A fixed number of rows is the safe rule there.
 - Workers sharing one Mac share one GPU, so cluster throughput measured there
   will not represent separate machines.
