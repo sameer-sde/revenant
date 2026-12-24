@@ -273,9 +273,17 @@ compared with mlx-lm in the run next to it, 4 pairs per session on the M4:
 | 6 | +2% (−6% to +5%) | +13% (−12% to +19%) |
 | 15 | −3% (−10% to +2%) | −2% (−25% to +7%) |
 
-- **The same 6 questions, asked next to different numbers of users: all 6 of mlx-lm's
-  answers changed, and none of Revenant's.** That is not a bug in mlx-lm. It is the
-  rounding described above, and mlx-lm does not promise otherwise.
+- **The same question, a different answer.** 15 questions, each asked alone first, up to 200
+  tokens, temperature 0:
+
+  | Answers that changed | mlx-lm | Revenant |
+  |---|---|---|
+  | next to 14 other users | **12 of 15** | **0 of 15** |
+  | alone, but after earlier chats | **13 of 15** | **0 of 15** |
+
+  In the second row mlx-lm reuses the start of earlier prompts, which saves time. Neither is
+  a bug: it is the rounding described above, and mlx-lm does not promise otherwise. Revenant
+  does not reuse prompts, so there it pays with time for the same answer.
 - The first session was close to equal. In the second, this engine was slower with up to 6
   users. A third one with the same code, one user, a cool laptop and a rest between runs
   gave +3% (−20% to +13%, 6 pairs). So the code was not the reason, and heat probably was.
@@ -283,8 +291,8 @@ compared with mlx-lm in the run next to it, 4 pairs per session on the M4:
   read alone here, and up to 8 together there. For one user it is 0.08 s against 0.11.
 - Only mlx-lm was compared. How the comparison is kept fair is in
   [`engine/speed_test.py`](engine/speed_test.py), and all outputs are in
-  [`results/`](results). One line there is misleading: "13 of 15 different next to other
-  users" also counts what mlx-lm reused from earlier prompts. The check now separates the two.
+  [`results/`](results). The line "13 of 15 different next to
+  other users" in `speed_bfloat16.txt` came from an older check that mixed up both causes.
 
 **When memory is short,** a long chat waits first in line until everyone's full answer
 fits. With a limit of 1.2 GB, a chat of 2,056 tokens waited 10 seconds behind 14 short

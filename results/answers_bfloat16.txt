@@ -1,0 +1,8 @@
+
+Checking the answers to 15 questions...
+
+Answers that were not the same as when asked alone, of 15:
+
+engine       next to 14 others   after other chats   prompts partly reused
+mlx-lm                      12                  13                      15
+revenant                     0                   0                       0
