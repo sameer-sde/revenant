@@ -179,6 +179,7 @@ class EngineThread {
     std::shared_ptr<Mailbox> mailbox;
     std::string key;
     CopySender* backup;  // null without one
+    std::vector<int> prompt;
   };
 
   void run(const Model& model) {
@@ -216,7 +217,7 @@ class EngineThread {
           n.saved.block = mx::reshape(mx::view(raw, model.dtype()), model.block_shape(tokens));
           restored += tokens;
         }
-        open[n.saved.request.id] = {std::move(n.mailbox), std::move(n.key), backup};
+        open[n.saved.request.id] = {std::move(n.mailbox), std::move(n.key), backup, n.saved.request.prompt};
         engine.resume(std::move(n.saved));
       }
       for (const int id : cancelled) {
@@ -231,7 +232,7 @@ class EngineThread {
         for (auto& c : engine.copy_new(kCopyEvery)) {
           const auto& request = open.at(c.id);
           if (!request.backup) continue;
-          request.backup->copy({request.key, c.from, std::move(c.tokens),
+          request.backup->copy({request.key, request.prompt, c.from, std::move(c.tokens),
                                 std::string(reinterpret_cast<const char*>(c.block.data<uint8_t>()), c.block.nbytes())});
         }
       }
@@ -353,7 +354,7 @@ static int run(int argc, char** argv) {
     const auto& asked = incoming.saved.request;
     const auto why = engine.rule().too_long(asked.prompt.size(), asked.max_tokens);
     if (!why.empty()) return send_error(response, 400, why);
-    if (!incoming.key.empty()) incoming.restored = copies.take(incoming.key, incoming.saved.delivered);
+    if (!incoming.key.empty()) incoming.restored = copies.take(incoming.key, asked.prompt, incoming.saved.delivered);
     const std::string key = incoming.key;
     auto mailbox = incoming.mailbox = std::make_shared<Mailbox>();
     const auto id = engine.submit(std::move(incoming));

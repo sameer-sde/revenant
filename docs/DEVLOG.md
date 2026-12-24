@@ -170,7 +170,15 @@ One entry per working day: what changed, what was learned, what's next.
 - The first token was slower: 0.98 s against 0.38 with 15 users arriving at once. Part of
   it was a step for everyone after each prompt. The engine now reads up to 4 in a row: 0.81 s.
 
+- A simulation in the style of Phantom: the real router on a fake clock and network, workers
+  whose cache holds tags, and crashes from a seed. 9,000 seeds, 49,362 answers, 0 wrong.
+  All six bugs planted on purpose are noticed.
+
 **Found**
+- The simulation found a real bug, in 1 of its first 3,000 seeds: cache copies were matched
+  by key and answer, but not by question. A test showed the same in the C++ engine.
+- At first the simulation missed two of the six planted bugs: a machine without power still
+  closed its connections, and two users rarely had the same key.
 - A check of mine was wrong. It said 13 of 15 of mlx-lm's answers were different next to
   other users, but the two sides also differed in whether mlx-lm could reuse the start of
   earlier prompts. A run with a single user gave it away. The check now separates the two.
@@ -182,5 +190,5 @@ One entry per working day: what changed, what was learned, what's next.
   real peak showed it. Growing the batch needed the old and the new cache at once.
 
 **Next**
-- Crashes simulated by the thousand with Phantom, and bugs planted on purpose.
+- One test on an NVIDIA GPU, and the paper.
 - Later: the near-tie warning, which matters less now that changes can be prevented.

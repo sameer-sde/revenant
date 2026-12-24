@@ -5,6 +5,9 @@ details are in the [devlog](docs/DEVLOG.md).
 
 ## Unreleased
 
+- Fixed: cache copies of another question could be used if two requests had the same key and
+  their answers began with the same words. The simulation below found it.
+- Thousands of simulated crashes with a model without weights, and planted bugs.
 - `engine/speed_test.py` compares the engine with mlx-lm's own server.
 - First tokens come sooner when many users arrive together.
 - The engine has a memory limit (`--memory-gb`, 2 by default). A long request waits, first

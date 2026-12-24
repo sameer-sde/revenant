@@ -28,7 +28,8 @@ it, word for word. Try it with [`python router/demo.py`](router/README.md).*
 | **What in the batch matters, BF16** | Padding that is not a multiple of 16, and crossing from 5 to 6 requests |
 | **With slots, inside a size group, BF16** | Changed **0 of 160** answers, at no measurable cost in speed |
 | **The same in the C++ engine, 6 to 15 rows** | Changed **0 of 240** answers |
-| **Tests** | 213, on a tiny random model, no download needed |
+| **Simulated crashes** | **49,362** answers in 9,000 seeds, **0** wrong. It found 1 real bug, now fixed, and all 6 planted ones ([how](router/README.md#thousands-of-simulated-crashes)) |
+| **Tests** | 215, on a tiny random model, no download needed |
 
 ---
 
@@ -384,7 +385,7 @@ that a deliberately corrupted cache is noticed.
 | 1. Engine in C++: slots, batching, pausing, HTTP server | ✅ First version |
 | 2. Cluster: a router and several workers | 🔨 In progress |
 | 3. Recovery: survive `kill -9` | ✅ Workers and the router |
-| 4. Proof: simulated crashes under [Phantom](https://github.com/sameer-sde/phantom-kv) | Planned |
+| 4. Proof: simulated crashes, after [Phantom](https://github.com/sameer-sde/phantom-kv) | ✅ 9,000 seeds, 6 of 6 planted bugs caught |
 | 5. Study and paper | Planned |
 
 Details in [docs/ROADMAP.md](docs/ROADMAP.md).

@@ -26,8 +26,8 @@ type Job struct {
 	Delivered []int `json:"delivered"`
 
 	// Names the request's cache copies. A client that may have to ask again, because
-	// the router died, sends its own and keeps it. It need not be secret: copies are
-	// only used if their tokens match.
+	// the router died, sends its own and keeps it. It need not be unique: copies are
+	// only used if they were made for the same prompt and the same answer.
 	Key string `json:"key,omitempty"`
 	// Set by the router, never by the user. The worker sends copies of its cache here,
 	// so that this worker can take over with a short replay.

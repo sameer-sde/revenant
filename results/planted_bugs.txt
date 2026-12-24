@@ -1,0 +1,10 @@
+planted bug                               failing seeds   what was noticed
+none                                           0 of 500   nothing
+the old worker is still heard                 17 of 500   other words (12), a word came twice (5)
+one entry of a cache copy is wrong           180 of 500   wrong cache read (180), other words (136), a word is missing (2)
+a word is lost in the move                   185 of 500   a word is missing (135), the answer stops early (40), other words (17)
+a word is sent twice in the move             263 of 500   a word came twice (252), other words (29), a word is missing (2)
+copies of another question are used            2 of 500   wrong cache read (2)
+a silent worker is never given up on          46 of 500   never finished (46), no whole answer (46)
+
+No false alarm, and every bug was caught.

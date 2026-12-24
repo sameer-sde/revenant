@@ -17,6 +17,16 @@ def test_with_fake_workers():
 
 
 @needs_go
+def test_the_simulation_notices_planted_bugs():
+    r = subprocess.run([sys.executable, str(ROOT / "router/plant_bugs.py"), "--seeds", "120"], capture_output=True, text=True)
+    # Two of the bugs are too rare for a short run, so this only checks the others.
+    rows = {line[:40].strip(): int(line[40:].split()[0]) for line in r.stdout.splitlines() if " of 120" in line}
+    assert rows.pop("none") == 0, r.stdout + r.stderr
+    rare = {"the old worker is still heard", "copies of another question are used"}
+    assert len(rows) == 6 and all(n for name, n in rows.items() if name not in rare), r.stdout + r.stderr
+
+
+@needs_go
 def test_killing_real_workers(engine, tmp_path):
     router = tmp_path / "router"
     subprocess.run(["go", "build", "-o", str(router), "."], cwd=ROOT / "router", check=True)

@@ -14,7 +14,7 @@ jobs:
           python-version: "3.12"
       - uses: actions/setup-go@v6
         with:
-          go-version: "1.22"
+          go-version: "1.25"
           cache: false
       - run: pip install -r requirements.txt "pytest>=8"
       - run: pytest -q

@@ -7,7 +7,8 @@
 //
 // The tokens are the truth and a copy is only a shortcut. Copies may be lost, late,
 // repeated or damaged. That makes recovery slower, never wrong: a copy is used only
-// if its checksum is right and its tokens are the ones that were delivered.
+// if its checksum is right, it was made for the same prompt, and its tokens are the ones
+// that were delivered.
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -46,6 +47,7 @@ inline uint64_t checksum(const char* data, size_t size) {
 
 struct CopyMessage {
   std::string key;
+  std::vector<int> prompt;
   int from;
   std::vector<int> tokens;
   std::string bytes;  // tokens.size() * bytes per token
@@ -53,7 +55,7 @@ struct CopyMessage {
 
 // One line of JSON, then the bytes.
 inline std::string pack(const CopyMessage& m) {
-  const nlohmann::json head = {{"key", m.key}, {"from", m.from}, {"tokens", m.tokens},
+  const nlohmann::json head = {{"key", m.key}, {"prompt", m.prompt}, {"from", m.from}, {"tokens", m.tokens},
                                {"sum", checksum(m.bytes.data(), m.bytes.size())}};
   return head.dump() + "\n" + m.bytes;
 }
@@ -64,6 +66,7 @@ inline CopyMessage unpack(const std::string& body, size_t bytes_per_token) {
   const auto head = nlohmann::json::parse(body.begin(), body.begin() + end);
   CopyMessage m;
   m.key = head.at("key").get<std::string>();
+  m.prompt = head.at("prompt").get<std::vector<int>>();
   m.from = head.at("from").get<int>();
   m.tokens = head.at("tokens").get<std::vector<int>>();
   m.bytes = body.substr(end + 1);
@@ -123,7 +126,10 @@ class CopyStore {
 
   // The unbroken run of usable copies from the first delivered token on, as bytes,
   // one token after the other. The request's copies are forgotten.
-  std::string take(const std::string& key, const std::vector<int>& delivered) {
+  //
+  // The prompt has to match too. Keys come from clients, so two requests can have the same
+  // one, and answers to different questions can begin with the same words.
+  std::string take(const std::string& key, const std::vector<int>& prompt, const std::vector<int>& delivered) {
     std::lock_guard lock(mutex_);
     const auto it = requests_.find(key);
     if (it == requests_.end()) return {};
@@ -137,6 +143,7 @@ class CopyStore {
       const size_t from = start, end = std::min(from + part.tokens.size(), most);
       if (from > at) break;     // a gap
       if (end <= at) continue;  // nothing new
+      if (part.prompt != prompt) break;
       if (!std::equal(part.tokens.begin() + (at - from), part.tokens.begin() + (end - from), delivered.begin() + at)) break;
       out.append(part.bytes, (at - from) * bytes_per_token_, (end - at) * bytes_per_token_);
       at = end;
@@ -204,7 +211,7 @@ class CopySender {
   }
 
   void copy(CopyMessage m) { push({false, std::move(m)}); }
-  void drop(std::string key, int after_seconds) { push({true, {std::move(key), after_seconds, {}, {}}}); }
+  void drop(std::string key, int after_seconds) { push({true, {std::move(key), {}, after_seconds, {}, {}}}); }
 
  private:
   struct Item {

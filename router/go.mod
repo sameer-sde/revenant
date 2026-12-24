@@ -1,3 +1,3 @@
 module github.com/sameer-sde/revenant/router
 
-go 1.22
+go 1.25

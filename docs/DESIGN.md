@@ -148,7 +148,7 @@ flowchart LR
   rejected.
 - **Router:** its request log is replicated, so it is not a single point of failure.
 - **Testing:** the cluster runs in one process on a fake clock and network, and
-  [Phantom](https://github.com/sameer-sde/phantom-kv) checks every KV read.
+  each cache entry is a tag, as in [Phantom](https://github.com/sameer-sde/phantom-kv), so every read is checked.
 
 ## Known limits
 

@@ -96,6 +96,18 @@ def test_copies_of_another_answer_are_not_used(server, recorded):
     assert recover(server, full, 140, "w") == 32
 
 
+def test_copies_of_another_question_are_not_used(server, recorded):
+    """Found by the simulation: two users with the same key, whose answers begin the same way."""
+    full, copies = recorded
+    job = dict(prompt=[5, 6, 7], max_tokens=LONG, delivered=full[:140])
+    want = ask(server, **job)
+    for i in range(4):
+        send(server, rekey(copies[i], "q"))
+    before = health(server)["restored"]
+    assert ask(server, **job, key="q") == want
+    assert health(server)["restored"] == before
+
+
 def test_damaged_copies_are_refused(server, recorded):
     full, copies = recorded
     good = rekey(copies[0], "d")

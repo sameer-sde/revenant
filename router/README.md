@@ -5,7 +5,7 @@ of an answer, another one continues it after the last token the user got.
 
 ## Build and run
 
-Needs Go 1.22+ and the [engine](../engine/README.md), built. On a 16 GB Mac, two
+Needs Go 1.25+ and the [engine](../engine/README.md), built. On a 16 GB Mac, two
 workers with Qwen2.5-1.5B fit, at about 3 GB each.
 
 ```bash
@@ -70,6 +70,44 @@ rest. [`client.py`](client.py) does this. It takes one address or several.
 
 A client that does not ask again, such as `curl`, loses the rest of its answer. Why there
 is no record on disk is explained in [the design](../docs/DESIGN.md).
+
+## Thousands of simulated crashes
+
+```bash
+go test -run 'TestSimulation$' -v .
+SIM_SEEDS=20000 go test -timeout 60m -run 'TestSimulation$' -v .
+```
+
+This router, with its real HTTP code, runs on a fake clock and a fake network. Workers and
+routers are killed, frozen, cut off or lose power at moments chosen by a seed. The workers
+have no model. As in [Phantom](https://github.com/sameer-sde/phantom-kv), their cache holds
+a tag for each token, and the next token is a hash of every tag that is read. A wrong cache
+is noticed when it is read, even if the words would have been right, and no rounding is
+involved. The first 9,000 seeds: 49,362 answers, 0 wrong.
+
+```bash
+python plant_bugs.py
+```
+
+This puts bugs in on purpose, to see if the simulation would notice. 400 seeds each:
+
+| Planted bug | Failing seeds | Mostly noticed as |
+|---|---|---|
+| none | **0** | |
+| The old worker is still heard | 12 | other words |
+| One entry of a cache copy is wrong | 145 | wrong cache read |
+| A word is lost in the move | 150 | a word is missing |
+| A word is sent twice in the move | 212 | a word came twice |
+| Copies of another question are used | 2 | wrong cache read, the words were right |
+| A silent worker is never given up on | 43 | never finished |
+
+**It found a real bug.** Copies were matched by key and by the words of the answer, but not by
+the question. Two requests with the same key could share a cache. It is fixed, and is now
+one of the planted bugs.
+
+**What it does not cover:** the workers follow the rules of the C++ engine, but are not its
+code. The client is a copy of `client.py` in Go. A seed replays the same way almost always,
+but not every time: if two things happen in the same instant, Go picks one at random.
 
 ## How a worker that wakes up is kept out
 
