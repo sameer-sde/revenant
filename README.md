@@ -4,9 +4,9 @@
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 An LLM serving cluster, built from scratch, that keeps answering when its
-workers die, and a study of whether the recovered answer is **the same answer**.
+workers or its router die, and a study of whether the recovered answer is **the same answer**.
 
-![An answer survives kill -9: worker 1 is killed after 100 tokens, worker 2 continues 3.6 seconds later, and all 250 tokens match an answer without a crash](docs/demo.gif)
+![An answer survives kill -9: worker 1 is killed after 100 tokens, worker 2 continues 0.5 seconds later, and all 250 tokens match an answer without a crash](docs/demo.gif)
 
 *Real processes, real time: worker 1 dies in the middle of a sentence and worker 2 finishes
 it, word for word. Try it with [`python router/demo.py`](router/README.md).*
@@ -411,10 +411,10 @@ that a deliberately corrupted cache is noticed.
 |---|---|
 | 0. Does recovery change answers? | ✅ Done |
 | 1. Engine in C++: slots, batching, pausing, HTTP server | ✅ First version |
-| 2. Cluster: a router and several workers | 🔨 In progress |
+| 2. Cluster: a router and several workers | ✅ On one machine |
 | 3. Recovery: survive `kill -9` | ✅ Workers and the router |
 | 4. Proof: simulated crashes, after [Phantom](https://github.com/sameer-sde/phantom-kv) | ✅ 9,000 seeds, 6 of 6 planted bugs caught |
-| 5. Study and paper | Planned |
+| 5. Study and paper | 🔨 NVIDIA test done, paper next |
 
 Details in [docs/ROADMAP.md](docs/ROADMAP.md).
 

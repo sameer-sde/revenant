@@ -3,26 +3,32 @@
 Each release marks a finished phase of the [roadmap](docs/ROADMAP.md). Day-by-day
 details are in the [devlog](docs/DEVLOG.md).
 
-## Unreleased
+## v0.3.0 (The router can die too)
 
-- The main experiment on an NVIDIA T4: the idea carries over, the size groups do not.
-- Fixed: cache copies of another question could be used if two requests had the same key and
-  their answers began with the same words. The simulation below found it.
-- Thousands of simulated crashes with a model without weights, and planted bugs.
-- `engine/speed_test.py` compares the engine with mlx-lm's own server.
-- First tokens come sooner when many users arrive together.
-- The engine has a memory limit (`--memory-gb`, 2 by default). A long request waits, first
-  in line, until it fits. One that can never fit is refused at once. On an M4, 1.08 GB were
-  used with a limit of 1.2, and 0 of 20 answers changed.
-- Reading a long prompt takes much less memory: up to 1.2 GB of unused scores are gone.
-- Answers that a crash cut off no longer wait behind requests that have not started.
-- A crash of the router no longer loses answers: the client asks again with the tokens it
-  has, and any router continues. On an M4, 59 answers lost their router and 0 changed.
-- Cache copies on a standby worker, every 32 tokens, new entries only. For answers of up
-  to 400 tokens, the median pause fell from 7.7 to 1.3 seconds, with 0 answers changed.
-  Normal answers were about 2% slower.
+- **A router that keeps nothing.** When it dies, the client asks again with the tokens it has,
+  and any router continues. On an M4, 59 answers lost their router and 0 changed.
+- **Shorter pauses.** Workers copy new cache entries to a standby every 32 tokens. For answers
+  of up to 400 tokens, the median pause fell from 7.7 to 1.3 seconds. Normal answers were
+  about 2% slower.
+- **Memory limit** (`--memory-gb`, 2 by default). A long request waits, first in line, until
+  it fits. One that can never fit is refused at once. 1.08 GB were used with a limit of 1.2,
+  and 0 of 20 answers changed. Reading a long prompt needs up to 1.2 GB less.
+- **Fairer line.** Answers that a crash cut off go before requests that have not started, and
+  first tokens come sooner when many users arrive together.
+- **Simulated crashes**, with the real router and a model without weights, after Phantom:
+  9,000 seeds, 49,362 answers, 0 wrong, and 6 of 6 planted bugs caught.
+- **Next to mlx-lm's server:** about the same time per token on a cool laptop, up to 21% slower
+  on a hot one. Of 15 questions, 12 answers changed there next to 14 other users, and 0 here.
+- **On an NVIDIA T4** with PyTorch: the idea carries over, the size groups do not.
+
+Fixed:
+
+- Cache copies of another question could be used if two requests had the same key and their
+  answers began with the same words. The simulation found it.
+- Requests that arrived at the same moment could all be sent to the same worker.
 - Clients can send prompts longer than 8 KB.
-- Fixed: requests that arrived at the same moment could all be sent to the same worker.
+
+Not done: several machines, other models, and reusing prompts.
 
 ## v0.2.0 (An answer survives `kill -9`)
 

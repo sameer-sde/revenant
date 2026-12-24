@@ -194,5 +194,6 @@ One entry per working day: what changed, what was learned, what's next.
   real peak showed it. Growing the batch needed the old and the new cache at once.
 
 **Next**
-- The paper, a new demo recording, and release v0.3.0.
+- Release v0.3.0.
+- The paper.
 - Later: the near-tie warning, which matters less now that changes can be prevented.
