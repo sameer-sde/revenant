@@ -1,0 +1,29 @@
+run  1/18   1 users  mlx-lm              32.6 ms per token
+run  2/18   1 users  revenant            35.0 ms per token
+run  3/18   1 users  revenant, 1+ rows   32.8 ms per token
+run  4/18   1 users  revenant, 1+ rows   32.7 ms per token
+run  5/18   1 users  revenant            32.0 ms per token
+run  6/18   1 users  mlx-lm              39.9 ms per token
+run  7/18   1 users  mlx-lm              32.1 ms per token
+run  8/18   1 users  revenant            36.3 ms per token
+run  9/18   1 users  revenant, 1+ rows   37.0 ms per token
+run 10/18   1 users  revenant, 1+ rows   34.7 ms per token
+run 11/18   1 users  revenant            35.3 ms per token
+run 12/18   1 users  mlx-lm              40.5 ms per token
+run 13/18   1 users  mlx-lm              35.4 ms per token
+run 14/18   1 users  revenant            36.0 ms per token
+run 15/18   1 users  revenant, 1+ rows   32.3 ms per token
+run 16/18   1 users  revenant, 1+ rows   33.9 ms per token
+run 17/18   1 users  revenant            35.3 ms per token
+run 18/18   1 users  mlx-lm              33.9 ms per token
+
+Qwen/Qwen2.5-1.5B-Instruct, bfloat16, mlx-lm 0.32.2, up to 200 tokens each, median of 6 runs
+
+users  engine              ms per token     (min to max)  first token     all users  shortest
+1      mlx-lm                      34.7   (32.1 to 40.5)       0.11 s       29 t/s       200
+1      revenant                    35.3   (32.0 to 36.3)       0.08 s       28 t/s       200
+1      revenant, 1+ rows           33.3   (32.3 to 37.0)       0.08 s       30 t/s       200
+
+Asking all 15 questions again, one at a time...
+  mlx-lm     1 of 1 answers were different next to other users
+  revenant   0 of 1 answers were different next to other users

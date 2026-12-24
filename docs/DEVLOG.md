@@ -165,13 +165,15 @@ One entry per working day: what changed, what was learned, what's next.
 
 - Speed next to mlx-lm's own server, 1 to 15 users. The first 40 runs were the same within
   the noise. In the next 40, on a hotter machine, this engine was 13 to 21% slower with 1
-  to 6 users, and equal with 15. The reason is not known yet.
-- Asked alone and next to other users, 13 of 15 of mlx-lm's answers were different, and 0
-  of 15 of this engine's.
+  to 6 users, and equal with 15. A third session with the same code on a cool machine gave
+  3% for one user, so it was probably heat.
 - The first token was slower: 0.98 s against 0.38 with 15 users arriving at once. Part of
   it was a step for everyone after each prompt. The engine now reads up to 4 in a row: 0.81 s.
 
 **Found**
+- A check of mine was wrong. It said 13 of 15 of mlx-lm's answers were different next to
+  other users, but the two sides also differed in whether mlx-lm could reuse the start of
+  earlier prompts. A run with a single user gave it away. The check now separates the two.
 - The router chose a worker and counted the request in two steps, so requests that arrived
   together could all go to the same worker. The tests on GitHub caught it.
 - Reading a prompt of 4,000 tokens took more memory than its cache, mostly for scores that

@@ -2,6 +2,7 @@
 
     python engine/speed_test.py             about 20 minutes, on a cool machine
     python engine/speed_test.py --quick     about 4 minutes, only for a first look
+    python engine/speed_test.py --answers   about 8 minutes, only the check of the answers
 
 Both servers get the same model, questions and number of users, over HTTP. What this
 does to be fair:
@@ -13,13 +14,18 @@ does to be fair:
   - "revenant, 1+ rows" runs without the rule that a batch has at least 6 rows. The
     difference is what exactness costs when there are few users.
 
-At the end, every question is asked again to an engine with nobody else in it, to see
-whether an answer depends on the other users.
+The check of the answers asks every question three times, and compares the answers:
+
+  - alone, by an engine that remembers nothing
+  - by the same engine, but all questions at once
+  - alone again, by an engine that may reuse the start of earlier prompts, which is what
+    mlx-lm does unless told otherwise. This engine never does.
 
 What stays unfair: mlx-lm also turns tokens into text, in Python. This engine sends
 token ids, and leaves the text to the client.
 """
 import argparse, json, statistics, subprocess, sys, threading, time, urllib.error, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,7 +43,7 @@ def post(url, body):
 
 class Server:
     def __init__(self, engine, folder, args, remember=True):
-        self.engine = engine
+        self.engine, self.reused = engine, 0
         if engine == MLX:
             self.url = f"http://127.0.0.1:{args.port}"
             command = [sys.executable, "-m", "mlx_lm", "server", "--model", str(folder), "--port", str(args.port),
@@ -76,6 +82,7 @@ class Server:
                     data = json.loads(line[6:])
                     if data.get("usage"):
                         prompt, count = data["usage"]["prompt_tokens"], data["usage"]["completion_tokens"]
+                        self.reused = data["usage"].get("prompt_tokens_details", {}).get("cached_tokens", 0)
                     for choice in data.get("choices", []):
                         if choice.get("delta", {}).get("content"):
                             got.append(choice["delta"]["content"])
@@ -91,7 +98,7 @@ class Server:
 
 
 def one_run(engine, folder, questions, tokens, args):
-    """Everyone asks at once. Returns the answers and what one user, and all together, saw."""
+    """Everyone asks at once. Returns what one user, and all of them together, saw."""
     server = Server(engine, folder, args)
     results, problems = [None] * len(questions), []
     try:
@@ -117,11 +124,48 @@ def one_run(engine, folder, questions, tokens, args):
     for (_, ids), r in zip(questions, results):
         if r[1] != len(ids):
             raise SystemExit(f"{engine} read {r[1]} prompt tokens instead of {len(ids)}, so the work is not the same")
-    return [r[0] for r in results], dict(
+    return dict(
         step=statistics.median((r[3][-1] - r[3][0]) * 1000 / (r[2] - 1) for r in results),
         first=statistics.median(r[3][0] - begin for r in results),
         total=sum(r[2] for r in results) / spent,
         shortest=min(r[2] for r in results))
+
+
+def check_answers(folder, questions, args):
+    """What changes an answer: other users, or earlier conversations?"""
+    def alone(server):
+        got, reused = [], 0
+        for q in questions:
+            got.append(server.ask(q, args.max_tokens)[0])
+            reused += server.reused > 0
+        return got, reused
+
+    n = len(questions)
+    print(f"\nChecking the answers to {n} questions...", flush=True)
+    rows = []
+    for engine in (MLX, OURS):
+        server = Server(engine, folder, args, remember=False)
+        try:
+            server.ask(args.warm_up, 20)
+            want, reused = alone(server)
+            if reused:
+                raise SystemExit(f"{engine} reused a prompt although that is turned off")
+            with ThreadPoolExecutor(n) as pool:
+                together = [a for a, *_ in pool.map(lambda q: server.ask(q, args.max_tokens), questions)]
+        finally:
+            server.stop()
+        server = Server(engine, folder, args)
+        try:
+            server.ask(args.warm_up, 20)
+            later, reused = alone(server)
+        finally:
+            server.stop()
+        changed = lambda got: sum(a != b for a, b in zip(want, got))
+        rows.append((engine, changed(together), changed(later), reused))
+    print(f"\nAnswers that were not the same as when asked alone, of {n}:\n")
+    print(f"{'engine':<12}{f'next to {n - 1} others':>18}{'after other chats':>20}{'prompts partly reused':>24}")
+    for engine, together, later, reused in rows:
+        print(f"{engine:<12}{together:>18}{later:>20}{reused:>24}")
 
 
 def main():
@@ -134,6 +178,7 @@ def main():
     ap.add_argument("--rest", type=float, default=3, help="seconds between runs")
     ap.add_argument("--port", type=int, default=18080, help="for mlx-lm")
     ap.add_argument("--quick", action="store_true", help="1 user and 15 users, 2 rounds")
+    ap.add_argument("--answers", action="store_true", help="only check the answers")
     args = ap.parse_args()
     if args.quick:
         args.users, args.rounds = [1, 15], 2
@@ -154,17 +199,17 @@ def main():
     args.warm_up = question("Say hello.")
     questions = [question(f"Write a very long and detailed story about {t}.") for t in TOPICS]
 
+    if args.answers:
+        return check_answers(folder, questions, args)
+
     seen = {}     # (engine, users) -> measurements
-    answers = {}  # engine -> question -> the different answers it got
     plan = []
     for r in range(args.rounds):
         order = [(e, n) for n in args.users for e in ([MLX, OURS] + ([SMALL] if n < 6 else []))]
         plan += order if r % 2 == 0 else order[::-1]
     for i, (engine, n) in enumerate(plan):
-        got, m = one_run(engine, folder, questions[:n], args.max_tokens, args)
+        m = one_run(engine, folder, questions[:n], args.max_tokens, args)
         seen.setdefault((engine, n), []).append(m)
-        for q, a in enumerate(got):
-            answers.setdefault(engine, {}).setdefault(q, set()).add(a)
         print(f"run {i + 1:>2}/{len(plan)}  {n:>2} users  {engine:<18}{m['step']:6.1f} ms per token", flush=True)
         time.sleep(args.rest)
 
@@ -179,18 +224,8 @@ def main():
                 steps = [m["step"] for m in ms]
                 print(f"{n:<7}{engine:<19}{mid('step'):>13.1f}{f'({min(steps):.1f} to {max(steps):.1f})':>17}"
                       f"{mid('first'):>11.2f} s{mid('total'):>9.0f} t/s{min(m['shortest'] for m in ms):>10}")
-    if args.quick:
-        return
-    print(f"\nAsking all {len(questions)} questions again, one at a time...", flush=True)
-    most = max(args.users)
-    for engine in (MLX, OURS):
-        server = Server(engine, folder, args, remember=False)
-        try:
-            alone = [server.ask(q, args.max_tokens)[0] for q in questions[:most]]
-        finally:
-            server.stop()
-        moved = sum(answers[engine][q] != {a} for q, a in enumerate(alone))
-        print(f"  {engine:<10} {moved} of {most} answers were different next to other users")
+    if not args.quick:
+        check_answers(folder, questions, args)
 
 
 if __name__ == "__main__":

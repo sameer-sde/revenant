@@ -273,16 +273,18 @@ compared with mlx-lm in the run next to it, 4 pairs per session on the M4:
 | 6 | +2% (−6% to +5%) | +13% (−12% to +19%) |
 | 15 | −3% (−10% to +2%) | −2% (−25% to +7%) |
 
-- **Asked alone and next to other users, 13 of 15 of mlx-lm's answers were different, and
-  0 of 15 of Revenant's.** That is not a bug in mlx-lm. It is the rounding described above,
-  and mlx-lm does not promise otherwise.
+- **The same 6 questions, asked next to different numbers of users: all 6 of mlx-lm's
+  answers changed, and none of Revenant's.** That is not a bug in mlx-lm. It is the
+  rounding described above, and mlx-lm does not promise otherwise.
 - The first session was close to equal. In the second, this engine was slower with up to 6
-  users. The laptop has no fan, and both engines slowed down in the middle of it. Whether
-  heat is the reason is not proven: only how prompts are let in changed in between.
+  users. A third one with the same code, one user, a cool laptop and a rest between runs
+  gave +3% (−20% to +13%, 6 pairs). So the code was not the reason, and heat probably was.
 - With 15 users arriving at once, the first token takes 0.81 s, against 0.35. Prompts are
   read alone here, and up to 8 together there. For one user it is 0.08 s against 0.11.
 - Only mlx-lm was compared. How the comparison is kept fair is in
-  [`engine/speed_test.py`](engine/speed_test.py), and both outputs are in [`results/`](results).
+  [`engine/speed_test.py`](engine/speed_test.py), and all outputs are in
+  [`results/`](results). One line there is misleading: "13 of 15 different next to other
+  users" also counts what mlx-lm reused from earlier prompts. The check now separates the two.
 
 **When memory is short,** a long chat waits first in line until everyone's full answer
 fits. With a limit of 1.2 GB, a chat of 2,056 tokens waited 10 seconds behind 14 short
