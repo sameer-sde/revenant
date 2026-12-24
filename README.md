@@ -360,6 +360,11 @@ rounds of each kind:
 faster to 15% slower). The spread is mostly heat. This Mac has no fan, and runs without
 copies went from 65 to 90 ms per token as it warmed up, so the test alternates.
 
+![The router is killed after 100 tokens, a new one goes on 1.9 seconds later, and all 250 tokens match an answer without a crash](docs/demo_router.gif)
+
+*The router dies in the middle of the answer. A new one, started after 1 second, goes on
+without knowing anything about the old one: `python router/demo.py --crash router`.*
+
 **The router can die too.** It keeps nothing that has to survive: the client
 [asks again](router/client.py) with the tokens it has. Answers of up to 200 tokens, 5
 rounds of each kind, with copies. The router was started again after 1 second:
