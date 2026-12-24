@@ -399,6 +399,7 @@ experiments/recovery_experiment.py   one request at a time
 experiments/batch_experiment.py      recovery into a batch with other requests
 experiments/cause_experiment.py      what about the batch changes the answer
 experiments/fix_experiment.py        a layout meant to keep answers the same in any batch
+experiments/nvidia_experiment.py     the same questions on an NVIDIA GPU, with PyTorch
 experiments/group_speed.py           what keeping to small groups costs in speed
 results/                             raw phase 0 data and printed tables
 tests/                               tests on a tiny random model
