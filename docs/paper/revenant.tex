@@ -1,0 +1,355 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.9in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[hidelinks]{hyperref}
+\setlist{nosep,leftmargin=1.4em}
+\newcommand{\code}[1]{\texttt{\small #1}}
+\newcommand{\zero}[1]{\textbf{0}/#1}
+
+\title{\textbf{Revenant}\\[4pt]\Large A Crashed LLM Answer Can Be Continued Exactly\\if the Shape of the Computation Is Kept}
+\author{Sameer Ahmed\\\small\url{https://github.com/sameer-sde/revenant}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+When a worker of an LLM service dies in the middle of an answer, another worker can rebuild
+the lost KV cache and go on. We ask whether the user then gets the \emph{same} answer. With
+Qwen2.5-1.5B at BF16 on an Apple M4, the usual way, reading the prompt and the delivered
+tokens in one pass, changed 47 of 76 answers, silently. Even a bit-for-bit copy of the cache
+changed 42 of 60 when the request moved into a different batch. The cause is not the lost
+state but the \emph{shape} of the computation, which decides how floating-point sums are
+grouped. If the shape is kept, with each request at position 0 of its own row, a batch size
+that rounds the same way, and lost tokens replayed one at a time or restored from a copy, the
+answer stays the same with ordinary kernels. We built this into Revenant, a serving engine in
+C++ and a router in Go. In tests with real \code{kill -9}, frozen workers and killed routers,
+180 answers were cut off and none changed. Exactness also made the rest simpler: the router
+needs no durable state, and cache copies may be lost or late. The time per token was close to
+that of mlx-lm's server when the laptop was cool, but first tokens under load are slower. On
+an NVIDIA T4 with PyTorch the principle held, and the set of batch sizes that round alike was
+much smaller.
+\end{abstract}
+
+\section{Introduction}
+An LLM server keeps the state of a request in its KV cache. If the machine that holds it
+fails, the state is gone, but the tokens the user has already received are not. A second
+worker can therefore rebuild the cache from the prompt and those tokens, and continue. This
+is cheap to implement, and much work has gone into making it fast~\cite{dejavu,spotserve,ghostserve,lumen}.
+
+Whether the continuation is \emph{the same text} is asked less often. The user cannot tell:
+the rest of the answer is fluent either way, and after a real crash there is no uninterrupted
+answer to compare it with. It matters for anything that relies on repeatability, such as
+regression tests, audits, or caches of results, and, as \S\ref{sec:simpler} shows, for the
+design of the recovery protocol itself.
+
+This paper makes one point, and reports a system built on it:
+\begin{quote}
+\emph{A crashed answer can be continued exactly, with ordinary kernels, if the shape of the
+computation is kept.}
+\end{quote}
+We contribute:
+\begin{itemize}
+\item measurements of how often each way of recovering changes an answer, and what about a
+batch causes it (\S\ref{sec:cause});
+\item a layout and three rules under which recovery is exact (\S\ref{sec:rules});
+\item Revenant, an engine and router that follow them, and what exactness made unnecessary
+(\S\ref{sec:system}, \S\ref{sec:simpler});
+\item an evaluation with real process kills, simulated crashes with planted bugs, a comparison
+with mlx-lm, and a check on an NVIDIA GPU (\S\ref{sec:eval}).
+\end{itemize}
+Keeping the shape of a batch fixed to get repeatable answers is not our idea: CoRun and
+BlockLock did it before (\S\ref{sec:related}). We reached it from the crash side, and apply it
+to recovery on another worker.
+
+\section{What changes an answer}\label{sec:cause}
+\paragraph{Setup.} Qwen2.5-1.5B-Instruct at BF16, greedy decoding, on a MacBook Air M4 (16\,GB) with MLX
+0.33.0. An answer is generated without a crash. Then the cache is thrown away after $k$
+tokens, brought back in some way, and the rest of the answer is compared token by token. A
+control run without a crash must reproduce the answer, and always did.
+
+\paragraph{The prompt is read in one pass, the answer is not.} The original worker processed the prompt at once
+and then one token per step. A recovering worker that reads both in one pass does the same
+mathematics in another order. Floating-point addition is not associative, so the results
+differ slightly, by up to 0.5 in the scores of the next token. Table~\ref{tab:alone} shows the effect:
+47 of 76 answers changed with a one-pass step in the recovery, and none without one. At
+FP32 the difference in scores stayed below 0.0001 and no answer changed.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{2}{c}{BF16, lost after} & \multicolumn{2}{c}{FP32, lost after}\\
+Cache brought back by & 40 tokens & 150 tokens & 40 & 150\\
+\midrule
+one pass over prompt and answer & 15/20 & 7/18 & \zero{20} & \zero{19}\\
+last copy, then one pass & 16/20 & 9/18 & \zero{20} & \zero{19}\\
+prompt in one pass, answer one token at a time & \zero{20} & \zero{18} & \zero{20} & \zero{19}\\
+full copy & \zero{20} & \zero{18} & \zero{20} & \zero{19}\\
+last copy, then one token at a time & \zero{20} & \zero{18} & \zero{20} & \zero{19}\\
+\bottomrule
+\end{tabular}
+\caption{Answers changed by recovery, one request at a time. Answers that ended earlier are left out.}
+\label{tab:alone}
+\end{table}
+
+\paragraph{A perfect copy is not enough.} Servers decode many requests together, and after a crash a request joins
+another batch. We moved requests out of a batch of 4 with a bit-for-bit copy of their cache.
+Back in the same batch, 0 of 20 answers changed. In other batches 42 of 60 did. So the
+difference does not come from the state that was lost.
+
+\paragraph{Only the shape matters.} We then changed one thing about the new batch at a time (Table~\ref{tab:shape}).
+What the other requests say, and the position in the batch, made no difference. Two things
+did: crossing from 5 to 6 requests, and padding in front of the request that is not a multiple
+of 16. Both fit the source of MLX. On this chip it multiplies up to 5 rows with one kernel
+configuration and 6 to 15 with another, and its attention deals tokens out to 32 lanes that
+are added up at the end, so that padding moves a token to another lane. How the hardware adds
+the lanes is not documented; that part is an explanation that fits, not a proof.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lc@{\hskip 3em}lc}
+\toprule
+Different in the new batch & Changed & Different in the new batch & Changed\\
+\midrule
+nothing (control) & \zero{20} & 6 requests instead of 4 & 13/20\\
+the words of the others & \zero{20} & 8 requests & 13/20\\
+position in the batch & \zero{20} & 1, 2, 4 or 8 more padding tokens & 14 to 17/20\\
+2, 3 or 5 requests instead of 4 & \zero{20} each & 16 or 64 more padding tokens & \zero{20} each\\
+\bottomrule
+\end{tabular}
+\caption{An exact copy of the cache, moved to a batch that differs in one way. BF16.}
+\label{tab:shape}
+\end{table}
+
+\section{Three rules for an exact continuation}\label{sec:rules}
+The measurements suggest what has to be kept:
+\begin{enumerate}
+\item \textbf{Slots.} Every request starts at position 0 of its own row. Unused space is at the end and
+masked, so nothing can shift a token.
+\item \textbf{One size group.} A \emph{size group} is a set of batch sizes that round alike. All batches
+in the cluster stay in the same group, and spare rows fill up a batch that would be too small.
+\item \textbf{The original order.} The prompt is read alone, in one pass. Delivered tokens are replayed
+one at a time, or come from a copy of the cache, and are never read in one pass.
+\end{enumerate}
+We wrote down the expected outcome for 14 kinds of moves before running them. In the 10 that
+follow the rules, 0 of 200 answers changed and the scores after the move were identical. In
+the 4 that break one, 15 to 19 of 20 changed. A step took 38.5\,ms with slots and
+38.5\,ms with ordinary left padding.
+
+On the M4 the groups are 1, 2 to 5, and 6 to 15 rows. Which one should a server use? Small groups
+have to take turns when there are more users. With 10 users, one batch gave everybody a token in 40\,ms and
+two groups of 5 needed 76\,ms. One user costs the same in either, about 36.5\,ms. So Revenant always runs 6 to 15 rows.
+
+\section{Revenant}\label{sec:system}
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Latex, font=\small, box/.style={draw, rounded corners=2pt, align=center, minimum height=9mm, inner sep=5pt}]
+\node[box] (c) {Client\\\footnotesize prompt, received tokens, key};
+\node[box, right=17mm of c] (r) {Router\\\footnotesize no durable state};
+\node[box, above right=2mm and 21mm of r] (a) {Worker 1\\\footnotesize 6 to 15 rows};
+\node[box, below right=2mm and 21mm of r] (b) {Worker 2\\\footnotesize 6 to 15 rows, standby copies};
+\draw[<->] (c) -- node[above]{\footnotesize tokens} (r);
+\draw[<->] (r) -- node[above, sloped]{\footnotesize attempt 1} (a);
+\draw[<->, dashed] (r) -- node[below, sloped]{\footnotesize attempt 2} (b);
+\draw[->] (a) -- node[right]{\footnotesize new cache entries, every 32 tokens} (b);
+\end{tikzpicture}
+\caption{If worker 1 is lost, worker 2 restores what it has a copy of, replays the rest, and continues.}
+\end{figure}
+
+\paragraph{Engine.} About 1{,}900 lines of C++ on MLX implement Qwen2 with the slot cache, admission of new requests between steps,
+pausing, and an HTTP server that streams tokens. For 8 prompts of 36 to 2{,}927 tokens,
+tokens and scores are bit for bit those of mlx-lm for a request alone. Under memory pressure requests wait
+in a strict line. A request gets in when the \emph{final} size of all answers fits, and one that
+never could is refused at once.
+
+\paragraph{Router.} About 570 lines of Go. It sends each request to the least busy worker and passes tokens on.
+Workers send a sign of life only while their engine advances. After 5 seconds without
+progress, or when the connection breaks, the router starts a new attempt elsewhere with the
+prompt and the tokens delivered so far. It listens to one attempt at a time, so a worker
+that was only frozen, and wakes up, cannot reach the user.
+
+\paragraph{Copies.} Replaying a long answer takes seconds. Every 32 tokens a worker therefore sends its new cache
+entries, about 29\,KB per token, to a standby. A copy is used only if its checksum, its prompt
+and its tokens match. The rest is replayed.
+
+\section{What exactness makes unnecessary}\label{sec:simpler}
+We first planned for a crash of the router with a log on disk, attempt numbers that survive a
+restart, and workers that wait for the router to return. None of it was built. If every
+worker continues in exactly the same way, it does not matter which one does, how often, or
+whether an old one is still running:
+\begin{itemize}
+\item \textbf{The router keeps nothing.} The client has the prompt and the tokens it received. If the
+router dies, it asks again, at any router, with both. No log could know better which token
+arrived last.
+\item \textbf{Copies are only a shortcut.} They may be lost, late, repeated or damaged. The tokens are the truth, and a
+missing copy costs time, not correctness.
+\item \textbf{Two workers on one request are harmless.} They would produce the same tokens, and only one is
+heard.
+\end{itemize}
+The price is a client that asks again by itself. A plain \code{curl} loses the rest of its
+answer.
+
+\section{Evaluation}\label{sec:eval}
+\subsection{Real crashes}
+Two workers and a router run as separate processes on the M4, and six users ask at once.
+Something is lost at a random moment, and every answer is compared with the one from a run
+without a crash (Table~\ref{tab:crash}). Over all sessions 180 answers were cut off and none
+changed. With 0 of 180, the true rate could still be up to 2\% (95\% interval), and the
+answers come from 20 prompts, so they are not independent.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lrrrrr}
+\toprule
+Lost & Answers & Cut off & Changed & \multicolumn{2}{c}{Longest pause of a user}\\
+ & & & & median & worst\\
+\midrule
+worker, \code{kill -9} & 30 & 15 & \textbf{0} & 0.4\,s & 1.6\,s\\
+worker, frozen & 30 & 15 & \textbf{0} & 2.9\,s & 6.6\,s\\
+router, back after 1\,s & 30 & 29 & \textbf{0} & 2.4\,s & 4.0\,s\\
+router and worker together & 30 & 30 & \textbf{0} & 2.6\,s & 5.4\,s\\
+\midrule
+earlier sessions, workers only & 156 & 91 & \textbf{0} & &\\
+\bottomrule
+\end{tabular}
+\caption{Real processes, BF16, answers of up to 200 tokens with copies. The median pause is over all users,
+half of whom were not on the lost worker. Earlier sessions had up to 400 tokens, partly without copies.}
+\label{tab:crash}
+\end{table}
+
+For answers of up to 400 tokens, copies shortened the time until the next new token from 7.7 to
+1.3\,s (median of 16 and 15 moved answers). Normal answers became about 2\% slower (median of 6 pairs of
+runs, $-2\%$ to $+15\%$).
+
+\subsection{Simulated crashes and planted bugs}
+Real kills reach few interleavings. We therefore run the router's real code, with its HTTP stack, on a fake
+clock and network, where machines are killed, frozen, cut off or lose power at moments
+chosen by a seed. The workers have no model. As in Phantom~\cite{phantom}, a cache entry
+is a tag with a hash of everything up to it, and the next token is a hash of all tags that are
+read, so any wrong entry is noticed without tolerance. In 9{,}000 seeds with 49{,}362 answers,
+none was wrong.
+
+The simulation found one real bug. Copies were matched by key and answer but not by prompt, so two
+requests with the same key could share a cache. It appeared in 1 of the first 3{,}000 seeds,
+and a test showed that the C++ engine had it too. To see what else would be noticed, we planted six
+bugs (Table~\ref{tab:plant}). At first two of them were missed, because a machine without power still closed its
+connections, and because users rarely had the same key. Both were faults of the simulation, and we fixed them there.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lr@{\hskip 2em}lr}
+\toprule
+Planted bug & Seeds & Planted bug & Seeds\\
+\midrule
+none & \textbf{0} & a token is sent twice in the move & 263\\
+the old worker is still heard & 17 & copies of another prompt are used & 2\\
+one entry of a copy is wrong & 180 & a silent worker is never given up on & 46\\
+a token is lost in the move & 185 & &\\
+\bottomrule
+\end{tabular}
+\caption{Seeds out of 500 in which the simulation reported a violation.}
+\label{tab:plant}
+\end{table}
+
+\subsection{Next to mlx-lm}
+We compared with the server of mlx-lm 0.32.2, over HTTP, with the same questions. The time per token was
+within $-3\%$ to $+2\%$ of mlx-lm's in one session (medians for 1, 3, 6 and 15 users). In a second session on a
+hotter laptop, Revenant was 13 to 21\% slower with up to 6 users and equal with 15. A third, with
+one user and rests between runs, gave $+3\%$. We read this as close to equal, with a noise that a
+laptop without a fan does not let us reduce.
+
+Under load the first token comes later: 0.81\,s against 0.35\,s when 15 users arrive at once,
+because prompts are read alone, where mlx-lm reads up to 8 together. In return, answers do not depend on
+the load. We asked 15 questions alone and again in other conditions. Next to 14 other users, 12 of
+15 answers of mlx-lm changed. Asked alone again, but by a server that could reuse the beginning
+of earlier prompts, 13 of 15 changed. Revenant, which never reuses prompts, changed none. This is not a
+bug in mlx-lm, which promises nothing else.
+
+\subsection{An NVIDIA GPU}
+To see whether this is about one chip and one library, we repeated the main experiment on a
+Tesla T4 with PyTorch 2.14 at FP16, with a small program that has the same layout (Table~\ref{tab:t4}).
+The principle holds. The size groups do not carry over: of the 14 other batch sizes tried up to 32, only 9
+rows gave the same scores as 8, where the M4 has one group from 6 to 15. An engine for this GPU should
+always run one fixed number of rows. The length of the other requests made no difference there.
+It did on an x86 CPU, where only a fixed length helped.
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{llc}
+\toprule
+Cache brought back by & Into a busy batch of & Changed\\
+\midrule
+one pass over prompt and answer & 8 rows & 5/20\\
+one token at a time & 8 rows & \zero{20}\\
+exact copy & 8 rows & \zero{20}\\
+one token at a time & 3 rows & 3/20\\
+one token at a time & 1 row & 5/20\\
+\bottomrule
+\end{tabular}
+\caption{Tesla T4, PyTorch, FP16. The answers started in a batch of 8 rows.}
+\label{tab:t4}
+\end{table}
+
+\section{Limitations}
+\begin{itemize}
+\item One model of 1.5 billion parameters, greedy decoding, and prompts with answers of up to 4{,}095 tokens,
+where MLX changes its attention kernel.
+\item All workers share one laptop and one GPU. No network between machines was tested, and no mixture of chips:
+workers must have the same chip and library version, and the size groups must be measured for each.
+\item The workers in the simulation follow the rules of the C++ engine but are not its code.
+\item The T4 result covers 10 prompts. 0 of 20 allows a true rate of up to 17\%; the stronger sign is that all scores compared were equal bit for bit.
+\item ``Changed'' means different, not worse. We did not measure quality.
+\item Prompts are never shared or reused, which costs time that other servers save.
+\end{itemize}
+
+\section{Related work}\label{sec:related}
+\paragraph{Fast recovery.} D\'ej\`aVu~\cite{dejavu} streams copies of the cache to another worker, SpotServe~\cite{spotserve}
+saves progress before a machine is taken away, GhostServe~\cite{ghostserve} keeps erasure-coded
+copies, and LUMEN~\cite{lumen} places copies and recovery work by load. They aim at a short interruption;
+an identical answer is not their stated goal.
+
+\paragraph{Repeatable answers.} He et al.~\cite{thinking} showed that a changing batch size, not concurrency, makes servers
+nondeterministic, and wrote kernels that do not depend on it. CoRun~\cite{corun} and BlockLock~\cite{blocklock}
+keep ordinary kernels and fix the shape of the batch instead, on NVIDIA GPUs and at larger scale than here.
+Vosti~\cite{vosti} verifies formally that its kernels and scheduler give equal bits.
+Patodiya~\cite{patodiya} measured how reusing the cache of a shared
+prompt prefix changes answers, and that quantization makes it worse, which matches what we saw in mlx-lm.
+None of them is about losing a worker. Our slots and size groups follow the same principle
+as CoRun and BlockLock.
+
+\paragraph{Both.} Lorup~\cite{lorup} found that a cache rebuilt in one pass gives other continuations at BF16, while building it token by token gives the same bits,
+in a study of how reasoning models are examined. The closest work is an open pull request to NVIDIA Dynamo~\cite{dynamo}, which
+kills a worker and tests that the continuation is exact. It relies on the batch-invariant modes of vLLM and SGLang, which made a
+single request about 2.1 and 1.5 times slower. It supports the diagnosis here, on other engines and hardware. We keep ordinary kernels, and keep the shape instead.
+
+\section{Conclusion}
+A crash does not have to change an answer. What has to survive is not only the state but the shape in which
+it was computed, and that can be kept with ordinary kernels at little cost per token. Once continuing is exact, much of the
+usual machinery for recovery becomes optional.
+
+\paragraph{Availability.} Code, raw results and the scripts behind every number are at \url{https://github.com/sameer-sde/revenant} (v0.3.0).
+
+\paragraph{Acknowledgement.} An AI assistant (Claude, by Anthropic) was used for writing code and for drafting this text.
+
+\begin{thebibliography}{99}\small
+\bibitem{dejavu} F.~Strati, S.~Mcallister, A.~Phanishayee, J.~Tarnawski, A.~Klimovic. D\'ej\`aVu: KV-cache Streaming for Fast, Fault-tolerant Generative LLM Serving. arXiv:2403.01876, 2024.
+\bibitem{spotserve} X.~Miao, C.~Shi, J.~Duan, X.~Xi, D.~Lin, B.~Cui, Z.~Jia. SpotServe: Serving Generative Large Language Models on Preemptible Instances. arXiv:2311.15566, 2023.
+\bibitem{ghostserve} S.~Jayakody, Y.~Zhao, C.~D.~Nehate, J.~Wang. GhostServe: A Lightweight Checkpointing System in the Shadow for Fault-Tolerant LLM Serving. arXiv:2605.00831, 2026.
+\bibitem{lumen} Z.~Cao, S.~Han, J.~Zhang, Y.~Ren, Y.~Li, P.~P.~C.~Lee. LUMEN: Coordinated Failure Recovery for Distributed LLM Serving. arXiv:2606.17787, 2026.
+\bibitem{thinking} H.~He and Thinking Machines Lab. Defeating Nondeterminism in LLM Inference. \url{https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/}, 2025.
+\bibitem{corun} S.~Zhao, J.~Yang, Q.~Chen, J.~Hu, J.~Zheng, G.~Chen, X.~Chen. CoRun: Padding is Simple and Efficient for Deterministic LLM Inference. arXiv:2608.14376, 2026.
+\bibitem{blocklock} X.~Qi, P.~Reviriego, J.~Conde, S.~Liu. BlockLock: Reproducible LLM Inference with Fixed Batch Geometry. arXiv:2611.06977, 2026.
+\bibitem{vosti} J.~Qin, A.~Du, D.~Zhang, M.~Lentz, D.~Zhuo. Vosti: Specifying, Implementing, and Verifying Deterministic LLM Inference. arXiv:2609.38981, 2026.
+\bibitem{patodiya} A.~Patodiya. Same Request, Different Answer: Quantization Amplifies Cache-Induced Divergence in LLM Serving. arXiv:2609.04748, 2026.
+\bibitem{lorup} A.~B.~Lorup. Stage-Replay Divergence Follows the KV Cache: Fixed-Prefix Precision Controls and Bidirectional Cache Transplantation. arXiv:2607.28495, 2026.
+\bibitem{dynamo} devanshi-code18. test(fault-tolerance): assert exact continuation after migration. Pull request 19831, ai-dynamo/dynamo, open, December 2026. \url{https://github.com/ai-dynamo/dynamo/pull/19831}.
+\bibitem{phantom} S.~Ahmed. Phantom: Exact, Deterministic Testing of LLM-Serving KV Caches without GPUs or Model Weights. \url{https://github.com/sameer-sde/phantom-kv}, 2026.
+\end{thebibliography}
+\end{document}

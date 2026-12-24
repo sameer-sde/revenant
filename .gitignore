@@ -6,3 +6,10 @@ build/
 *_quick.csv
 .DS_Store
 router/router
+
+# LaTeX
+*.aux
+*.fdb_latexmk
+*.fls
+*.log
+*.out

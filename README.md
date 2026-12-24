@@ -8,6 +8,8 @@ workers or its router die, and a study of whether the recovered answer is **the 
 
 ![An answer survives kill -9: worker 1 is killed after 100 tokens, worker 2 continues 0.5 seconds later, and all 250 tokens match an answer without a crash](docs/demo.gif)
 
+**Paper (PDF, draft):** [A Crashed LLM Answer Can Be Continued Exactly if the Shape of the Computation Is Kept](docs/paper/revenant.pdf)
+
 *Real processes, real time: worker 1 dies in the middle of a sentence and worker 2 finishes
 it, word for word. Try it with [`python router/demo.py`](router/README.md).*
 
@@ -414,7 +416,7 @@ that a deliberately corrupted cache is noticed.
 | 2. Cluster: a router and several workers | ✅ On one machine |
 | 3. Recovery: survive `kill -9` | ✅ Workers and the router |
 | 4. Proof: simulated crashes, after [Phantom](https://github.com/sameer-sde/phantom-kv) | ✅ 9,000 seeds, 6 of 6 planted bugs caught |
-| 5. Study and paper | 🔨 NVIDIA test done, paper next |
+| 5. Study and paper | 🔨 NVIDIA test done, paper drafted |
 
 Details in [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -432,6 +434,7 @@ experiments/group_speed.py           what keeping to small groups costs in speed
 results/                             raw phase 0 data and printed tables
 tests/                               tests on a tiny random model
 docs/DESIGN.md                       the question, the methods, the planned system
+docs/paper/                          the paper, as LaTeX and PDF
 docs/RELATED_WORK.md                 what already exists
 docs/ROADMAP.md                      phases and when each is done
 docs/DEVLOG.md                       day-by-day progress

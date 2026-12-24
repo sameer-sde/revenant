@@ -21,6 +21,7 @@ Fast recovery is well studied, and this project does not claim it as new.
 | [Defeating Nondeterminism in LLM Inference](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/) | Why batch size changes answers, and kernels that avoid it | No |
 | [CoRun](https://arxiv.org/abs/2608.14376) | Ordinary kernels with decode always padded to a fixed number of rows | No |
 | [BlockLock](https://arxiv.org/abs/2611.06977) | Ordinary kernels with a fixed batch size and padded width | No |
+| [Same Request, Different Answer](https://arxiv.org/abs/2609.04748) | Reusing the cache of a shared prompt changes answers, more so when quantized | No |
 | [Vosti](https://arxiv.org/abs/2609.38981) | Verified kernels where prefill and decode agree exactly. One GPU | No |
 | [Dynamo PR #19831](https://github.com/ai-dynamo/dynamo/pull/19831) (open) | Tests exact continuation after migration, using the engines' batch-invariant modes | Yes, at 1.5 to 2.1 times the latency of a single request |
 
