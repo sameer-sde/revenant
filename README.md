@@ -28,7 +28,7 @@ it, word for word. Try it with [`python router/demo.py`](router/README.md).*
 | **What in the batch matters, BF16** | Padding that is not a multiple of 16, and crossing from 5 to 6 requests |
 | **With slots, inside a size group, BF16** | Changed **0 of 160** answers, at no measurable cost in speed |
 | **The same in the C++ engine, 6 to 15 rows** | Changed **0 of 240** answers |
-| **Tests** | 212, on a tiny random model, no download needed |
+| **Tests** | 213, on a tiny random model, no download needed |
 
 ---
 
@@ -262,6 +262,27 @@ it next to other requests. BF16, 20 prompts, up to 200 tokens, same model and ma
 | exact copy, 4 rows, the wrong size group | changes | **15/20** | 20/20 |
 
 Both engines run in one process, so this is still a simulated crash.
+
+**Speed next to mlx-lm's own server,** with the same questions over HTTP. Time per token
+compared with mlx-lm in the run next to it, 4 pairs per session on the M4:
+
+| Users at once | First session, median (range) | Second session, on a hotter laptop |
+|---|---|---|
+| 1 | +2% (+1% to +4%) | +21% (+1% to +27%) |
+| 3 | −2% (−3% to +9%) | +13% (−2% to +29%) |
+| 6 | +2% (−6% to +5%) | +13% (−12% to +19%) |
+| 15 | −3% (−10% to +2%) | −2% (−25% to +7%) |
+
+- **Asked alone and next to other users, 13 of 15 of mlx-lm's answers were different, and
+  0 of 15 of Revenant's.** That is not a bug in mlx-lm. It is the rounding described above,
+  and mlx-lm does not promise otherwise.
+- The first session was close to equal. In the second, this engine was slower with up to 6
+  users. The laptop has no fan, and both engines slowed down in the middle of it. Whether
+  heat is the reason is not proven: only how prompts are let in changed in between.
+- With 15 users arriving at once, the first token takes 0.81 s, against 0.35. Prompts are
+  read alone here, and up to 8 together there. For one user it is 0.08 s against 0.11.
+- Only mlx-lm was compared. How the comparison is kept fair is in
+  [`engine/speed_test.py`](engine/speed_test.py), and both outputs are in [`results/`](results).
 
 **When memory is short,** a long chat waits first in line until everyone's full answer
 fits. With a limit of 1.2 GB, a chat of 2,056 tokens waited 10 seconds behind 14 short

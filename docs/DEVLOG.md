@@ -163,6 +163,14 @@ One entry per working day: what changed, what was learned, what's next.
 - A memory limit in the engine. A chat that does not fit yet waits first in line, and
   nobody overtakes it. See [DESIGN.md](DESIGN.md).
 
+- Speed next to mlx-lm's own server, 1 to 15 users. The first 40 runs were the same within
+  the noise. In the next 40, on a hotter machine, this engine was 13 to 21% slower with 1
+  to 6 users, and equal with 15. The reason is not known yet.
+- Asked alone and next to other users, 13 of 15 of mlx-lm's answers were different, and 0
+  of 15 of this engine's.
+- The first token was slower: 0.98 s against 0.38 with 15 users arriving at once. Part of
+  it was a step for everyone after each prompt. The engine now reads up to 4 in a row: 0.81 s.
+
 **Found**
 - The router chose a worker and counted the request in two steps, so requests that arrived
   together could all go to the same worker. The tests on GitHub caught it.
@@ -172,5 +180,5 @@ One entry per working day: what changed, what was learned, what's next.
   real peak showed it. Growing the batch needed the old and the new cache at once.
 
 **Next**
-- Speed compared with other engines.
+- Crashes simulated by the thousand with Phantom, and bugs planted on purpose.
 - Later: the near-tie warning, which matters less now that changes can be prevented.

@@ -68,6 +68,8 @@ struct Output {
 class Engine {
  public:
   static constexpr int kMinRows = 6, kMaxRows = 15, kPauseAfter = 200;
+  // How many prompts are read before the running answers get a token.
+  static constexpr int kReadsInARow = 4, kReadTokensInARow = 512;
 
   explicit Engine(const Model& model, int min_rows = kMinRows, int max_rows = kMaxRows, int pause_after = kPauseAfter,
                   size_t memory_limit = 0);
@@ -124,7 +126,7 @@ class Engine {
   void free_row(int i);
   int find_victim() const;
   Saved save_row(int i) const;
-  void let_someone_in(std::vector<Output>& out);
+  bool let_someone_in(std::vector<Output>& out);
   mlx::core::array read_prompt(const std::vector<int>& prompt, std::vector<KVCache>& cache) const;
   void admit(Waiting next, int at, std::vector<Output>& out);
   Output deliver(Row& row, int token, mlx::core::array scores) const;
@@ -132,6 +134,7 @@ class Engine {
   const Model& model_;
   const int min_rows_, max_rows_, pause_after_;
   const MemoryRule rule_;
+  int reads_ = 0, read_tokens_ = 0;  // since the last token for everyone
   long steps_ = 0, arrivals_ = 0;
   std::vector<std::optional<Row>> rows_;
   std::vector<SlotCache> cache_;  // one per layer

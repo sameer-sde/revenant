@@ -161,6 +161,16 @@ def test_memory_limit(engine, server, tmp_path):
         p.kill()
 
 
+def test_small_batches_for_measuring(engine, server, tmp_path):
+    make_model(tmp_path, False)
+    p, url = start(engine, tmp_path, "--min-rows", "1")
+    try:
+        assert ask(url, prompt=PROMPT, max_tokens=40) == ask(server, prompt=PROMPT, max_tokens=40)
+        wait_for(url, running=0, rows=1)
+    finally:
+        p.kill()
+
+
 def test_the_port_is_not_shared(engine, server, tmp_path):
     make_model(tmp_path, False)
     r = subprocess.run([str(engine.parent / "revenant_server"), "--model", str(tmp_path), "--port",

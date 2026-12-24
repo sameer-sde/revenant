@@ -244,6 +244,35 @@ static size_t bytes(const Model& model, int rows, int length, int prompt) {
   return rule.cache(rows, length) + rule.reading(prompt);
 }
 
+static void new_users_do_not_freeze_the_others(const Model& model) {
+  Engine engine(model);
+  engine.submit(request(0, 60));
+  while (!engine.running()) engine.step();
+  engine.step();
+  for (int id = 1; id < 11; id++) engine.submit(request(id, 30));
+  Request big = request(11, 30);
+  big.prompt.resize(600, 7);
+  engine.submit(big);
+  engine.submit(request(12, 30));
+  int quiet = 0, reads = 0, most = 0;
+  bool big_alone = true;
+  while (engine.waiting()) {
+    const auto out = engine.step();
+    const bool everyone = std::any_of(out.begin(), out.end(), [](const auto& o) { return o.id == 0; });
+    if (everyone) {
+      quiet = 0;
+      continue;
+    }
+    check(out.size() == 1, "a first token should go out as soon as its prompt is read");
+    if (out[0].id == 11) big_alone = quiet == 0;
+    if (out[0].id == 12) big_alone = big_alone && quiet == 0;
+    reads++;
+    most = std::max(most, ++quiet);
+  }
+  check(reads == 12 && most == 4, "four short prompts should be read in a row, and no more");
+  check(big_alone, "a long prompt should not be read right after or before another one");
+}
+
 static void memory_stays_under_the_limit(const Model& model) {
   std::map<int, std::vector<int>> want;
   for (int id = 0; id < 60; id++) {
@@ -398,6 +427,7 @@ int main(int argc, char** argv) {
       {"continue from copies", continue_from_copies},
       {"pausing is fair and exact", pausing_is_fair_and_exact},
       {"nobody is paused early", nobody_is_paused_early},
+      {"new users do not freeze the others", new_users_do_not_freeze_the_others},
       {"memory stays under the limit", memory_stays_under_the_limit},
       {"growing needs little extra", growing_needs_little_extra},
       {"nobody overtakes a long request", nobody_overtakes_a_long_request},

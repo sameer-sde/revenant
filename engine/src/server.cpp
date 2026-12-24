@@ -1,7 +1,10 @@
 // HTTP server for the engine.
 //
 //   revenant_server --model DIR [--port 8080] [--host 127.0.0.1] [--dtype bfloat16]
-//                   [--memory-gb 2]
+//                   [--memory-gb 2] [--min-rows 6]
+//
+// --min-rows below 6 is only for measuring what the size group rule costs: answers are
+// then no longer exact.
 //
 // --memory-gb limits the caches and the reading of prompts, not the weights (3 GB for
 // Qwen2.5-1.5B) or the copies kept for other workers (at most 1 GB). 0 is no limit.
@@ -103,7 +106,8 @@ struct Incoming {
 class EngineThread {
  public:
   // MLX streams belong to a thread, so the model is loaded on the engine's own.
-  EngineThread(const std::string& model_dir, mx::Dtype dtype, size_t memory_limit) : limit_(memory_limit) {
+  EngineThread(const std::string& model_dir, mx::Dtype dtype, size_t memory_limit, int min_rows)
+      : limit_(memory_limit), min_rows_(min_rows) {
     std::promise<std::pair<int, MemoryRule>> loaded;
     auto about = loaded.get_future();
     thread_ = std::thread([this, model_dir, dtype, loaded = std::move(loaded)]() mutable {
@@ -111,7 +115,7 @@ class EngineThread {
       try {
         mx::set_cache_limit(kMostUnused);
         model = std::make_unique<Model>(model_dir, dtype);
-        loaded.set_value({model->vocabulary(), model->memory_rule(limit_, Engine::kMinRows)});
+        loaded.set_value({model->vocabulary(), model->memory_rule(limit_, min_rows_)});
       } catch (...) {
         loaded.set_exception(std::current_exception());
         return;
@@ -178,7 +182,7 @@ class EngineThread {
   };
 
   void run(const Model& model) {
-    Engine engine(model, Engine::kMinRows, Engine::kMaxRows, Engine::kPauseAfter, limit_);
+    Engine engine(model, min_rows_, Engine::kMaxRows, Engine::kPauseAfter, limit_);
     std::unordered_map<int, Open> open;
     std::unordered_map<std::string, std::unique_ptr<CopySender>> senders;
     auto close = [&](int id, bool finished) {
@@ -249,6 +253,7 @@ class EngineThread {
   bool stopping_ = false;
   int next_id_ = 0, vocabulary_ = 0;
   const size_t limit_;
+  const int min_rows_;
   MemoryRule rule_{};
 };
 
@@ -295,6 +300,7 @@ static int run(int argc, char** argv) {
   std::string model_dir, host = "127.0.0.1", dtype = "bfloat16";
   int port = 8080;
   double memory_gb = kMemoryGB;
+  int min_rows = Engine::kMinRows;
   for (int i = 1; i < argc; i += 2) {
     const std::string flag = argv[i];
     if (i + 1 >= argc) throw std::invalid_argument("missing value for " + flag);
@@ -304,14 +310,16 @@ static int run(int argc, char** argv) {
     else if (flag == "--port") port = std::stoi(value);
     else if (flag == "--dtype") dtype = value;
     else if (flag == "--memory-gb") memory_gb = std::stod(value);
+    else if (flag == "--min-rows") min_rows = std::stoi(value);
     else throw std::invalid_argument("unknown option " + flag);
   }
   if (model_dir.empty()) throw std::invalid_argument("--model is required");
   if (dtype != "bfloat16" && dtype != "float32") throw std::invalid_argument("--dtype must be bfloat16 or float32");
 
   if (!(memory_gb >= 0 && memory_gb < 1e6)) throw std::invalid_argument("--memory-gb must be 0 or more");
+  if (min_rows < 1 || min_rows > Engine::kMaxRows) throw std::invalid_argument("--min-rows must be from 1 to 15");
 
-  EngineThread engine(model_dir, dtype == "float32" ? mx::float32 : mx::bfloat16, memory_gb * 1e9);
+  EngineThread engine(model_dir, dtype == "float32" ? mx::float32 : mx::bfloat16, memory_gb * 1e9, min_rows);
 
   CopyStore copies(engine.bytes_per_token());
 

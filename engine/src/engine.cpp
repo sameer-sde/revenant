@@ -231,21 +231,21 @@ int Engine::find_victim() const {
   return victim == oldest ? -1 : victim;
 }
 
-void Engine::let_someone_in(std::vector<Output>& out) {
+bool Engine::let_someone_in(std::vector<Output>& out) {
   if (!paused_ && waiting_.empty()) {
-    return;
+    return false;
   }
   int at = find_row(paused_ ? *paused_ : waiting_.front());
   if (at >= 0) {
     Waiting next = std::move(paused_ ? *paused_ : waiting_.front());
     paused_ ? paused_.reset() : waiting_.pop_front();
     admit(std::move(next), at, out);
-    return;
+    return true;
   }
   // Pausing helps against a shortage of rows. For memory, everyone just waits.
   if (paused_ || running() < max_rows_ || steps_ - waiting_.front().since < pause_after_ ||
       (at = find_victim()) < 0 || !fits(waiting_.front(), at)) {
-    return;
+    return false;
   }
   paused_ = Waiting{save_row(at), rows_[at]->arrival, steps_, false, rows_[at]->copied};
   free_row(at);
@@ -254,6 +254,7 @@ void Engine::let_someone_in(std::vector<Output>& out) {
   next.can_be_paused = false;
   at = find_row(next);  // it fits, but the batch may have to be made smaller first
   admit(std::move(next), at, out);
+  return true;
 }
 
 Output Engine::deliver(Row& row, int token, mx::array scores) const {
@@ -326,7 +327,18 @@ void Engine::admit(Waiting next, int at, std::vector<Output>& out) {
 std::vector<Output> Engine::step() {
   std::vector<Output> out;
   steps_++;
-  let_someone_in(out);
+  // Prompts are read alone, one after another, and each first token goes out at once.
+  // After a few of them the running answers get their turn, so nobody freezes for long.
+  const int next = paused_ || waiting_.empty() ? 0 : waiting_.front().saved.request.prompt.size();
+  if (reads_ == 0 || (reads_ < kReadsInARow && read_tokens_ + next <= kReadTokensInARow)) {
+    if (let_someone_in(out)) {
+      reads_++;
+      read_tokens_ += next;
+      shrink_if_empty();
+      return out;
+    }
+  }
+  reads_ = read_tokens_ = 0;
   if (running() == 0) {
     shrink_if_empty();
     return out;

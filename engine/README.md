@@ -75,7 +75,8 @@ in one process.
 ## How requests are scheduled
 
 - A prompt is read alone, in one pass, then placed in a free row. The others pause
-  meanwhile. At most one prompt is read per step.
+  meanwhile. At most one prompt is read per step, see
+  [below](#new-users-and-running-answers) for how often everyone gets a token.
 - A batch has 6 to 15 rows. A finished request leaves a spare row, cleared after
   every step. The batch goes back to 6 rows when nobody is left.
 - When all 15 rows are taken, requests wait, first come, first served. Answers that a
@@ -86,6 +87,12 @@ in one process.
 - Never paused: the oldest request, one that was paused before, and one that got its
   row through a pause. Only one request is paused at a time, so paused caches cannot
   pile up in memory.
+
+## New users and running answers
+
+Every prompt is read alone, or the shape of the computation would depend on who else
+arrived. Up to 4 are read in a row (at most 512 tokens together, or one longer prompt),
+and each first token goes out at once. Then everyone who is running gets a token.
 
 ## When memory is short
 
@@ -107,6 +114,15 @@ python engine/memory_test.py
 This checks on the real model that a long chat waits its turn, that no answer changes, and
 that the memory really used stays under the limit.
 
+## Compare the speed with mlx-lm
+
+```bash
+python engine/speed_test.py --quick
+```
+
+Runs this server and mlx-lm's own, one after the other, with the same questions and the
+same number of users. What was done to keep it fair is explained in the file.
+
 ## Files
 
 | File | What it does |
@@ -122,5 +138,6 @@ that the memory really used stays under the limit.
 | `chat.py` | Chat in the terminal |
 | `compare.py` | Compares tokens and scores with mlx-lm |
 | `crash_test.py`, `tests/crash_test.cpp` | Exact answers after a simulated crash |
+| `speed_test.py` | Speed next to mlx-lm |
 | `memory_test.py` | A long chat under a memory limit |
 | `tests/` | Tests of the slot cache and the scheduler |

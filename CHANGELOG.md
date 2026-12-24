@@ -5,6 +5,8 @@ details are in the [devlog](docs/DEVLOG.md).
 
 ## Unreleased
 
+- `engine/speed_test.py` compares the engine with mlx-lm's own server.
+- First tokens come sooner when many users arrive together.
 - The engine has a memory limit (`--memory-gb`, 2 by default). A long request waits, first
   in line, until it fits. One that can never fit is refused at once. On an M4, 1.08 GB were
   used with a limit of 1.2, and 0 of 20 answers changed.
